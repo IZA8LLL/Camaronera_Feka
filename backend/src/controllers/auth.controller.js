@@ -138,7 +138,13 @@ async function refresh(req, res, next) {
     res.json({
       access_token: createAccess(user, session._id, jti),
       token_type: 'Bearer',
-      expires_in: 900
+      expires_in: 900,
+      user: {
+        id: String(user._id),
+        nombre: user.nombre,
+        email: user.email,
+        tenant_id: String(user.tenant_id)
+      }
     });
   } catch (e) { next(e); }
 }

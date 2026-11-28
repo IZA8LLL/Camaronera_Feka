@@ -11,6 +11,10 @@ const { env } = require('../config/env');
 
 const router = Router();
 
+router.get('/config', (_req, res) => {
+  res.json({ turnstile_site_key: env.NODE_ENV === 'production' ? env.TURNSTILE_SITE_KEY : null });
+});
+
 // Rate limiting para login: 5 intentos por IP+email en 15 minutos
 const loginLimit = rateLimit({
   windowMs: 15 * 60_000,

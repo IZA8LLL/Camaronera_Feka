@@ -2,6 +2,7 @@ import { login } from '../../services/auth.service';
 import { showToast } from '../../core/toast';
 import { icon } from '../../shared/ui';
 import { renderThemeToggle } from '../../shared/theme';
+import { mountLoginChallenge } from '../../services/turnstile.service';
 
 export function renderLogin(): string {
   return `
@@ -62,6 +63,7 @@ export function renderLogin(): string {
             </div>
 
             <div id="login-error" class="form-error" role="alert" style="display:none; margin-bottom:16px;"></div>
+            <div id="login-challenge" aria-label="Verificación de acceso"></div>
 
             <button type="submit" class="btn btn--primary btn--lg btn--block" id="login-submit">
               <span id="login-btn-text">Iniciar Sesión</span>
@@ -78,12 +80,22 @@ export function renderLogin(): string {
   `;
 }
 
-export function initLogin() {
+export async function initLogin() {
   const form = document.getElementById('login-form') as HTMLFormElement;
   const errorEl = document.getElementById('login-error')!;
   const btnText = document.getElementById('login-btn-text')!;
   const spinner = document.getElementById('login-spinner')!;
   const submitBtn = document.getElementById('login-submit') as HTMLButtonElement;
+  submitBtn.disabled = true;
+  let challenge: Awaited<ReturnType<typeof mountLoginChallenge>>;
+  try {
+    challenge = await mountLoginChallenge(document.getElementById('login-challenge')!);
+    submitBtn.disabled = false;
+  } catch {
+    errorEl.textContent = 'No se pudo cargar la verificación de acceso. Recargue la página.';
+    errorEl.style.display = 'block';
+    return;
+  }
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -97,6 +109,11 @@ export function initLogin() {
       errorEl.style.display = 'block';
       return;
     }
+    if (challenge.enabled && !challenge.token()) {
+      errorEl.textContent = 'Complete la verificación de acceso';
+      errorEl.style.display = 'block';
+      return;
+    }
 
     // UI loading state
     submitBtn.disabled = true;
@@ -104,10 +121,11 @@ export function initLogin() {
     spinner.style.display = 'block';
 
     try {
-      await login(email, password);
+      await login(email, password, challenge.token());
       showToast('¡Bienvenido al sistema!', 'success');
       window.location.hash = '#/dashboard';
     } catch (err: unknown) {
+      challenge.reset();
       const message = (err && typeof err === 'object' && 'error' in err)
         ? (err as { error: string }).error
         : 'Error al conectar con el servidor';

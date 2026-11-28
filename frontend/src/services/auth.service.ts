@@ -1,31 +1,41 @@
-import { apiFetch, setAccessToken } from './api.service';
+import { apiFetch, getAccessToken, restoreAccessToken, setAccessToken } from './api.service';
 import type { AuthResponse, MeResponse, UserInfo } from '../core/models/index';
 
-export function isAuthenticated(): boolean {
-  return !!localStorage.getItem('access_token');
+let currentUser: UserInfo | null = null;
+let restorePromise: Promise<boolean> | null = null;
+
+export function clearLegacySessionStorage(): void {
+  try {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('user');
+  } catch {
+    // La sesión nueva no depende del almacenamiento del navegador.
+  }
 }
 
 export function getUser(): UserInfo | null {
-  const raw = localStorage.getItem('user');
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return null; }
+  return currentUser;
 }
 
-export function initAuth(): void {
-  const token = localStorage.getItem('access_token');
-  if (token) setAccessToken(token);
+export async function isAuthenticated(): Promise<boolean> {
+  if (getAccessToken()) return true;
+  if (!restorePromise) {
+    restorePromise = restoreAccessToken().then(data => {
+      currentUser = data?.user ?? null;
+      return !!data;
+    }).finally(() => { restorePromise = null; });
+  }
+  return restorePromise;
 }
 
 export async function login(
   email: string,
   password: string,
+  turnstileToken?: string,
   tenantId?: string
 ): Promise<AuthResponse> {
-  const payload: Record<string, string> = {
-    email,
-    password,
-    turnstile_token: 'dev-token'
-  };
+  const payload: Record<string, string> = { email, password };
+  if (turnstileToken) payload.turnstile_token = turnstileToken;
   if (tenantId) payload.tenant_id = tenantId;
 
   const data = await apiFetch<AuthResponse>('/auth/login', {
@@ -34,8 +44,7 @@ export async function login(
   });
 
   setAccessToken(data.access_token);
-  localStorage.setItem('access_token', data.access_token);
-  localStorage.setItem('user', JSON.stringify(data.user));
+  currentUser = data.user;
 
   return data;
 }
@@ -46,13 +55,12 @@ export async function fetchMe(): Promise<MeResponse> {
 
 export async function logout(): Promise<void> {
   try {
-    await apiFetch('/api/logout', { method: 'POST' });
+    if (await isAuthenticated()) await apiFetch('/api/logout', { method: 'POST' });
   } catch {
     // Ignorar errores de logout
   } finally {
     setAccessToken(null);
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user');
+    currentUser = null;
     window.location.hash = '#/login';
   }
 }

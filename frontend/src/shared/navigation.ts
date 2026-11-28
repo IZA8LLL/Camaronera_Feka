@@ -1,7 +1,7 @@
-import { escapeHtml, icon, type IconName } from './ui';
+import type { IconName } from './ui';
 
 interface NavigationItem { path: string; label: string; icon: IconName }
-const sections: { label: string; items: NavigationItem[] }[] = [
+export const sections: { label: string; items: NavigationItem[] }[] = [
   { label: 'Vista general', items: [
     { path: '/dashboard', label: 'Resumen operativo', icon: 'overview' },
     { path: '/piscinas', label: 'Piscinas y estanques', icon: 'pools' }
@@ -15,12 +15,6 @@ const sections: { label: string; items: NavigationItem[] }[] = [
     { path: '/compras', label: 'Compras y proveedores', icon: 'purchases' }
   ] }
 ];
-export function renderNavigation(currentPath: string): string {
-  return sections.map(section => `<div class="sidebar-section"><p class="sidebar-section__title">${section.label}</p>${section.items.map(item =>
-    `<a href="#${item.path}" class="nav-item${item.path === currentPath ? ' active' : ''}"${item.path === currentPath ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`
-  ).join('')}</div>`).join('');
-}
-
 /** Panel móvil con cierre por Escape, control del foco y limpieza al navegar. */
 export function initNavigation(): () => void {
   const controller = new AbortController();

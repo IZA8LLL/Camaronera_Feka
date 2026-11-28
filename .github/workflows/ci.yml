@@ -59,7 +59,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: npm audit --omit=dev --audit-level=critical
+      - run: npm audit --audit-level=moderate
       - run: npm test
       - name: Check JavaScript syntax
         shell: bash

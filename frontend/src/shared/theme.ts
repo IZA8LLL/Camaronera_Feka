@@ -27,7 +27,9 @@ export function initThemeToggle(root: HTMLElement): void {
       }
       button.setAttribute('aria-pressed', String(theme === 'dark'));
       button.title = `Cambiar al tema ${theme === 'dark' ? 'claro' : 'oscuro'}`;
-      button.innerHTML = `${icon(theme === 'dark' ? 'moon' : 'sun')}<span class="theme-toggle__label">Modo oscuro</span>`;
+      const sprite = button.querySelector('svg use');
+      if (sprite) sprite.setAttribute('href', `/icons.svg#${theme === 'dark' ? 'moon' : 'sun'}`);
+      else button.innerHTML = `${icon(theme === 'dark' ? 'moon' : 'sun')}<span class="theme-toggle__label">Modo oscuro</span>`;
     });
   });
 }

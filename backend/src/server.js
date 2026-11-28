@@ -19,7 +19,7 @@ const { Usuario, Rol, Permiso } = require('./models/usuario.model');
 const app = express();
 
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+app.set('trust proxy', env.TRUST_PROXY_HOPS);
 
 app.use(helmet({
   contentSecurityPolicy: {
@@ -45,7 +45,7 @@ app.use(cors({
 if (!isDev) {
   app.use((req, res, next) => {
     if (req.secure) return next();
-    return res.redirect(308, `https://${req.get('host')}${req.originalUrl}`);
+    return res.redirect(308, `${env.APP_ORIGIN}${req.originalUrl}`);
   });
 }
 

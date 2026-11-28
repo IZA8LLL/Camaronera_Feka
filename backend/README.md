@@ -10,13 +10,13 @@ API REST desarrollada en Node.js, Express y Mongoose para piscinas, parámetros 
    - Los modelos operativos con `tenantScope` filtran por tenant y asignaciones. Las consultas directas a colecciones requieren filtros explícitos.
 2. **Autenticación:**
    - Hashing de contraseñas con **Argon2id** (memoria 64MB, 3 iteraciones, paralelismo 1).
-   - Tokens JWT: Access Token de corta duración (15 minutos) y Refresh Token seguro rotativo en Cookie HTTP-Only (`__Host-` / `SameSite=Strict`).
+   - Tokens JWT: Access Token de corta duración (15 minutos) en memoria del navegador y Refresh Token rotativo en cookie `HttpOnly`, `Secure` en producción y `SameSite=Strict`.
 3. **Cifrado en Reposo de Datos Sensibles:**
    - Cifrado simétrico autenticado **AES-256-GCM** para RUCs de proveedores y cuentas bancarias.
 4. **Validación de entradas:**
    - DTOs validados con Zod, sanitización de claves MongoDB y bloqueo de `$where` en operaciones Mongoose.
 5. **Control de acceso y tasa:**
-   - Permisos RBAC por ruta, comprobación de granja/piscina/ciclo y límites de peticiones. El backend verifica Turnstile fuera del entorno de desarrollo; la integración de producción del frontend está pendiente.
+   - Permisos RBAC por ruta, comprobación de granja/piscina/ciclo y límites de peticiones. El frontend obtiene la clave pública de Turnstile en `/auth/config` y el backend valida el desafío en producción.
 6. **Integridad de Transacciones ACID:**
    - Descuento automático de inventario Kardex y registro de consumo de alimento mediante sesiones de transacción en MongoDB.
 
@@ -32,6 +32,8 @@ API REST desarrollada en Node.js, Express y Mongoose para piscinas, parámetros 
 ## Configuración (.env)
 
 Cree `backend/.env` a partir de `backend/.env.example` y sustituya todos los valores de ejemplo por valores propios. La clave JWT debe tener al menos 32 caracteres aleatorios y la clave AES debe contener 32 bytes codificados en Base64. El archivo `.env` está excluido de Git.
+
+Defina `NODE_ENV` explícitamente. En producción configure `APP_ORIGIN` con la URL HTTPS canónica, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET` y `TURNSTILE_HOSTNAME` para ese dominio. `TRUST_PROXY_HOPS` debe coincidir con el número real de proxies confiables entre el cliente y Express; el proxy debe sobrescribir los encabezados `X-Forwarded-*` y bloquear el acceso directo al proceso Node. La redirección HTTPS usa `APP_ORIGIN`, no el encabezado `Host` recibido. Verifique esta topología en el entorno de despliegue.
 
 ---
 
@@ -81,4 +83,4 @@ npm start
 
 ## Verificación
 
-`npm test` ejecuta las pruebas de validación y autorización con MongoDB temporal. La CI comprueba sintaxis JavaScript, pruebas y auditoría de dependencias de ejecución. En el backend la auditoría bloquea alertas críticas; en el frontend bloquea alertas altas o críticas. La CI del frontend compila Angular y ejecuta Playwright en Chromium.
+`npm test` ejecuta las pruebas de validación, autorización y rotación de sesión con MongoDB temporal. La CI comprueba sintaxis JavaScript, pruebas y auditoría de dependencias. En el backend bloquea alertas moderadas o superiores; en el frontend bloquea alertas altas o críticas. La CI del frontend compila Angular y ejecuta Playwright en Chromium.

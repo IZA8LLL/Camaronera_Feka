@@ -9,7 +9,7 @@ import { fetchPiscinas } from '../../services/piscina.service';
 import { formatPiscinaNombre } from '../../core/ciclo-rule';
 import type { PiscinaRow } from '../../core/models/index';
 import { showToast } from '../../core/toast';
-import { escapeHtml, formIntro } from '../../shared/ui';
+import { escapeHtml, formIntro, replaceOptions } from '../../shared/ui';
 
 function getParam(key: string): string {
   const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
@@ -130,9 +130,9 @@ export async function initFormMuestreo() {
       return;
     }
 
-    selectPiscina.innerHTML = lista.map(p => `
-      <option value="${p.id}">${formatPiscinaNombre(p.codigo, p.granja_nombre)}</option>
-    `).join('');
+    replaceOptions(selectPiscina, lista.map(p => ({
+      value: p.id, label: formatPiscinaNombre(p.codigo, p.granja_nombre)
+    })));
 
     if (piscinaASeleccionar && lista.some(p => p.id === piscinaASeleccionar)) {
       selectPiscina.value = piscinaASeleccionar;
@@ -164,9 +164,9 @@ export async function initFormMuestreo() {
       const activeCycles = (res.ciclos_existentes || []).filter(c =>
         c.estado === 'activo' && c.piscina_id === pool.id && c.granja_id === granjaReal);
       const preferred = activeCycles.find(c => c.id === getParam('ciclo'))?.id || activeCycles[0]?.id;
-      selectCiclo.innerHTML = activeCycles.length
-        ? activeCycles.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.codigo)}</option>`).join('')
-        : '<option value="" selected>No hay ciclo activo</option>';
+      replaceOptions(selectCiclo, activeCycles.length
+        ? activeCycles.map(c => ({ value: c.id, label: c.codigo }))
+        : [{ value: '', label: 'No hay ciclo activo' }]);
       selectCiclo.value = preferred || '';
       crearCicloButton.hidden = activeCycles.length > 0;
       hintCiclo.textContent = `Registrados en ${res?.year ?? new Date().getFullYear()}: ${res?.total_registrados ?? 0} → Siguiente en secuencia: ${res?.siguiente_codigo ?? ''}`;
@@ -193,19 +193,17 @@ export async function initFormMuestreo() {
     }
 
     // Poblar Granjas: opción "Todas" + lista de granjas
-    let granjasOptions = `<option value="all">Todas las Granjas</option>`;
+    const granjasOptions = [{ value: 'all', label: 'Todas las Granjas' }];
     if (granjas.length > 0) {
-      granjasOptions += granjas.map(g => `
-        <option value="${g.id}">${g.nombre} (${g.codigo})</option>
-      `).join('');
+      granjasOptions.push(...granjas.map(g => ({ value: g.id, label: `${g.nombre} (${g.codigo})` })));
     } else {
       const uniqueGranjas = Array.from(new Set(piscinas.map(p => p.granja_id)));
-      granjasOptions += uniqueGranjas.map(gid => {
-        const p = piscinas.find(x => x.granja_id === gid);
-        return `<option value="${gid}">${p?.granja_nombre || `Granja ${gid.slice(-4)}`}</option>`;
-      }).join('');
+      granjasOptions.push(...uniqueGranjas.map(gid => {
+        const pool = piscinas.find(p => p.granja_id === gid);
+        return { value: gid, label: pool?.granja_nombre || `Granja ${gid.slice(-4)}` };
+      }));
     }
-    selectGranja.innerHTML = granjasOptions;
+    replaceOptions(selectGranja, granjasOptions);
 
     // Pre-selección por URL params
     const paramPiscina = getParam('piscina');

@@ -7,16 +7,11 @@ import { showToast } from '../toast';
  * Verifica si el usuario tiene una sesión activa.
  * Si no está autenticado, redirige al login con notificación.
  */
-export function authGuard(_route?: any, _state?: any): boolean {
-  if (!isAuthenticated()) {
+export const authGuard: CanActivateFn = async () => {
+  const router = inject(Router);
+  if (!(await isAuthenticated())) {
     showToast('Debe iniciar sesión para acceder al sistema', 'warning');
-    try {
-      const router = inject(Router);
-      router.navigate(['/login']);
-    } catch {
-      window.location.hash = '#/login';
-    }
-    return false;
+    return router.parseUrl('/login');
   }
   return true;
-}
+};

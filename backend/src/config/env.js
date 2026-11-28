@@ -5,10 +5,10 @@ require('dotenv').config();
 const { z } = require('zod');
 const path = require('node:path');
 
-const isDev = (process.env.NODE_ENV || 'development') === 'development';
+const isDev = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production']).default('development'),
+  NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   MONGO_URI: z.string().min(20),
   MONGO_TLS_CA_FILE: z.string().optional(),
@@ -16,8 +16,10 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32),
   ENCRYPTION_KEY_BASE64: z.string().min(43),
   TURNSTILE_SECRET: z.string().min(10).optional(),
+  TURNSTILE_SITE_KEY: z.string().min(10).optional(),
   TURNSTILE_HOSTNAME: z.string().min(3).optional(),
   APP_ORIGIN: z.string().url(),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
   PRIVATE_UPLOAD_DIR: z.string().min(2).default('../uploads'),
   BOOTSTRAP_EMAIL: z.string().email().optional(),
   BOOTSTRAP_PASSWORD: z.string().min(14).optional()
@@ -38,7 +40,7 @@ if (aesKey.length !== 32) {
 }
 
 // En producción, validar TLS y HTTPS
-if (!isDev) {
+if (env.NODE_ENV === 'production') {
   if (!env.MONGO_URI.includes('tls=true')) {
     throw new Error('MONGO_URI debe incluir tls=true en producción');
   }
@@ -54,6 +56,15 @@ if (!isDev) {
   if (new URL(env.APP_ORIGIN).protocol !== 'https:') {
     throw new Error('APP_ORIGIN debe usar HTTPS en producción');
   }
+}
+if (env.NODE_ENV === 'production' && (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY || !env.TURNSTILE_HOSTNAME)) {
+  throw new Error('Configure TURNSTILE_SECRET, TURNSTILE_SITE_KEY y TURNSTILE_HOSTNAME en producción');
+}
+if (env.NODE_ENV === 'production' && env.TRUST_PROXY_HOPS === 0) {
+  throw new Error('Configure TRUST_PROXY_HOPS según la cantidad de proxies confiables en producción');
+}
+if (env.NODE_ENV === 'production' && new URL(env.APP_ORIGIN).hostname !== env.TURNSTILE_HOSTNAME) {
+  throw new Error('TURNSTILE_HOSTNAME debe coincidir con el dominio de APP_ORIGIN');
 }
 
 // Directorio de uploads privado

@@ -27,11 +27,13 @@ async function mockApi(page: Page, authenticated = true) {
       : { id: 'registro-prueba', alerta: false };
     await route.fulfill({ json: body });
   });
-  await page.route('**/auth/**', route => route.fulfill({ json: { access_token: 'test-token', user, token_type: 'Bearer', expires_in: 900 } }));
-  if (authenticated) await page.addInitScript(user => {
-    localStorage.setItem('access_token', 'test-token');
-    localStorage.setItem('user', JSON.stringify(user));
-  }, user);
+  await page.route('**/auth/**', route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/auth/config') return route.fulfill({ json: { turnstile_site_key: null } });
+    if (path === '/auth/refresh' && !authenticated) return route.fulfill({ status: 401, json: { error: 'Sesión inválida' } });
+    if (path === '/auth/logout') return route.fulfill({ status: 204, body: '' });
+    return route.fulfill({ json: { access_token: 'test-token', user, token_type: 'Bearer', expires_in: 900 } });
+  });
 }
 
 async function noOverflow(page: Page) {
@@ -112,7 +114,13 @@ test('el cambio de tema funciona si se bloquea el almacenamiento', async ({ page
 
 test('acceso, error recuperable y cierre de sesión', async ({ page }, info) => {
   await mockApi(page, false);
+  await page.addInitScript(() => {
+    localStorage.setItem('access_token', 'token-antiguo');
+    localStorage.setItem('user', 'usuario-antiguo');
+  });
   await page.goto('/#/login');
+  expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('user'))).toBeNull();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bienvenido de nuevo.');
   await expect(page.getByText(/Monitoreo satelital|predictivo|6\.8 mg\/L|100%/)).toHaveCount(0);
   await noOverflow(page);
@@ -126,10 +134,40 @@ test('acceso, error recuperable y cierre de sesión', async ({ page }, info) => 
   await page.unroute('**/auth/login');
   await page.getByRole('button', { name: 'Iniciar Sesión' }).click();
   await expect(page).toHaveURL(/#\/dashboard$/);
+  expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
   page.on('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await expect(page).toHaveURL(/#\/login$/);
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
+});
+
+test('recupera sesión tras recarga y en otra pestaña sin guardar el token', async ({ page, context }) => {
+  await mockApi(page);
+  await page.goto('/#/dashboard');
+  await expect(page.locator('.topbar__name')).toHaveText('María Campos');
+  expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
+  await page.reload();
+  await expect(page.locator('#stat-total-pools')).toHaveText('3');
+  const otherTab = await context.newPage();
+  await mockApi(otherTab);
+  await otherTab.goto('/#/piscinas');
+  await expect(otherTab.locator('.pool-card')).toHaveCount(3);
+  expect(await otherTab.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
+});
+
+test('login envía el token real del desafío configurado', async ({ page }) => {
+  await mockApi(page, false);
+  await page.route('**/auth/config', route => route.fulfill({ json: { turnstile_site_key: 'clave-publica-de-ensayo' } }));
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: 'window.turnstile={render:(_el,opts)=>{opts.callback("token-de-ensayo");return "widget-1"},reset:()=>{},remove:()=>{}};'
+  }));
+  await page.goto('/#/login');
+  await page.getByLabel('Correo electrónico').fill('maria@example.test');
+  await page.getByLabel('Contraseña').fill('test-password');
+  const request = page.waitForRequest(req => req.url().endsWith('/auth/login'));
+  await page.getByRole('button', { name: 'Iniciar Sesión' }).click();
+  expect((await request).postDataJSON().turnstile_token).toBe('token-de-ensayo');
 });
 
 test('dashboard conserva indicadores, alertas y enlaces', async ({ page }, info) => {

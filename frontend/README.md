@@ -39,11 +39,11 @@ src/
 tests/erp.spec.ts          Regresión de interfaz con API simulada
 ```
 
-El recorrido de ejecución es `src/main.ts` → `src/app/app.config.ts` y `src/app/app.routes.ts` → componentes de `src/app/pages/` → vistas de `src/pages/` → servicios de `src/services/`. Las vistas comparten tipos y funciones de `src/core/` y `src/shared/`. `src/app/shared/safe-html.pipe.ts` sigue en uso por el shell Angular; su sustitución corresponde a la fase de endurecimiento de HTML.
+El recorrido de ejecución es `src/main.ts` → `src/app/app.config.ts` y `src/app/app.routes.ts` → componentes de `src/app/pages/` → vistas de `src/pages/` → servicios de `src/services/`. Las vistas comparten tipos y funciones de `src/core/` y `src/shared/`. La navegación del shell usa plantilla Angular e iconos SVG del recurso `public/icons.svg`. Las vistas operativas todavía contienen algunas plantillas HTML manuales; la migración de esas vistas se realiza por módulos.
 
 ## Pantallas disponibles
 
-- Acceso con correo y contraseña, errores de autenticación y cierre de sesión.
+- Acceso con correo, contraseña y Turnstile en producción, errores de autenticación y cierre de sesión. El access token permanece en memoria; al recargar se recupera la sesión desde la cookie de renovación `HttpOnly`.
 - Resumen operativo: piscinas, alertas, biomasa y accesos a registros.
 - Piscinas: últimas mediciones y enlaces a formularios con datos prellenados.
 - Los indicadores muestran unidades, procedencia y fecha disponible. La ausencia de una lectura se presenta explícitamente; la biomasa se identifica como estimación del ciclo.
@@ -63,7 +63,7 @@ npm run test:e2e
 npm run check
 ```
 
-Playwright inicia Angular CLI en `127.0.0.1:4175`. Prueba escritorio y móvil, los contratos de envío de los tres registros y proveedores, acceso/salida, creación explícita de ciclos, menú con teclado, estados vacíos y de error, escape de datos y desbordamiento a 320px. Todas las llamadas a `/api` y `/auth` se interceptan con datos ficticios: estas pruebas no requieren MongoDB y no certifican la integración con la base real.
+Playwright inicia Angular CLI en `127.0.0.1:4175`. Prueba escritorio y móvil, los contratos de envío de los tres registros y proveedores, acceso/salida, recuperación de sesión, token del desafío, creación explícita de ciclos, menú con teclado, estados vacíos y de error, escape de datos y desbordamiento a 320px. Todas las llamadas a `/api` y `/auth` se interceptan con datos ficticios: estas pruebas no requieren MongoDB y no certifican la integración con la base real ni con Cloudflare.
 
 Las capturas se generan en `test-results/`; ante fallas se conserva también una traza. Esos resultados no se versionan. Para ejecutar en otra máquina, usar `npm ci` e instalar Chromium con el comando indicado.
 

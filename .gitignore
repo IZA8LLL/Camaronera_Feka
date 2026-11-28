@@ -52,6 +52,7 @@ credenciales/
 docs/AUDITORIA_*.md
 docs/FASE_0_BASE_DE_VERIFICACION.md
 docs/FASE_1_ACCESO_Y_CONSISTENCIA.md
+docs/FASE_2_SESION_Y_CONFIGURACION.md
 /security_architecture.js
 audit-reports/
 security-reports/

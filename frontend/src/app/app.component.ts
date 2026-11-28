@@ -2,15 +2,13 @@ import { Component, OnInit, OnDestroy, AfterViewInit, AfterViewChecked, ElementR
 import { Router, NavigationEnd, RouterOutlet } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import { getUser, logout } from '../services/auth.service';
-import { icon } from '../shared/ui';
-import { initNavigation, renderNavigation } from '../shared/navigation';
-import { initThemeToggle, renderThemeToggle } from '../shared/theme';
-import { SafeHtmlPipe } from './shared/safe-html.pipe';
+import { initNavigation, sections } from '../shared/navigation';
+import { initThemeToggle } from '../shared/theme';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, SafeHtmlPipe],
+  imports: [RouterOutlet],
   template: `
     @if (isLoginRoute) {
       <main id="router-outlet">
@@ -21,23 +19,33 @@ import { SafeHtmlPipe } from './shared/safe-html.pipe';
       <div class="layout">
         <aside class="layout__sidebar" id="app-sidebar" aria-label="Navegación principal">
           <a class="sidebar-brand" href="#/dashboard" aria-label="By Fekas Corp., inicio">
-            <span class="brand-mark" [innerHTML]="iconPools | safeHtml"></span>
+            <span class="brand-mark"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons.svg#pools" /></svg></span>
             <span class="sidebar-brand__text"><strong>by fekas<span class="brand-dot">.</span></strong><small>GESTIÓN ACUÍCOLA</small></span>
           </a>
-          <button class="btn btn--ghost mobile-menu-close" id="btn-close-menu" aria-label="Cerrar menú" [innerHTML]="iconClose | safeHtml"></button>
+          <button class="btn btn--ghost mobile-menu-close" id="btn-close-menu" aria-label="Cerrar menú"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons.svg#close" /></svg></button>
           <div class="workspace-label"><span class="workspace-monogram">BF</span><div><strong>By Fekas Corp.</strong><small>Espacio de trabajo</small></div></div>
-          <nav class="sidebar-nav" aria-label="Módulos del ERP" [innerHTML]="navHtml | safeHtml"></nav>
-          <div class="sidebar-footer"><span [innerHTML]="iconWater | safeHtml"></span><div><strong>Del campo a la gestión.</strong><span>Una operación, una visión.</span></div></div>
+          <nav class="sidebar-nav" aria-label="Módulos del ERP">
+            @for (section of navSections; track section.label) {
+              <div class="sidebar-section"><p class="sidebar-section__title">{{ section.label }}</p>
+                @for (item of section.items; track item.path) {
+                  <a [href]="'#' + item.path" class="nav-item" [class.active]="item.path === currentPath" [attr.aria-current]="item.path === currentPath ? 'page' : null">
+                    <svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use [attr.href]="'/icons.svg#' + item.icon" /></svg><span>{{ item.label }}</span>
+                  </a>
+                }
+              </div>
+            }
+          </nav>
+          <div class="sidebar-footer"><span><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons.svg#water" /></svg></span><div><strong>Del campo a la gestión.</strong><span>Una operación, una visión.</span></div></div>
         </aside>
         <button id="menu-backdrop" class="menu-backdrop" hidden tabindex="-1" aria-label="Cerrar menú"></button>
         <div class="layout__content">
           <header class="layout__topbar">
             <div class="topbar__context">
-              <button id="btn-toggle-menu" class="btn btn--ghost mobile-menu-toggle" aria-label="Abrir menú" aria-controls="app-sidebar" aria-expanded="false" [innerHTML]="iconMenu | safeHtml"></button>
+              <button id="btn-toggle-menu" class="btn btn--ghost mobile-menu-toggle" aria-label="Abrir menú" aria-controls="app-sidebar" aria-expanded="false"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons.svg#menu" /></svg></button>
               <span class="topbar__workspace">Espacio de trabajo</span><span class="topbar__divider" aria-hidden="true">/</span><span class="topbar__title">{{ currentTitle }}</span>
             </div>
             <div class="topbar__actions">
-              <span [innerHTML]="themeToggleHtml | safeHtml"></span>
+              <span><button type="button" class="btn theme-toggle" data-theme-toggle aria-label="Modo oscuro" [attr.aria-pressed]="isDarkTheme" [title]="isDarkTheme ? 'Cambiar al tema claro' : 'Cambiar al tema oscuro'"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use [attr.href]="isDarkTheme ? '/icons.svg#moon' : '/icons.svg#sun'" /></svg><span class="theme-toggle__label">Modo oscuro</span></button></span>
               <div class="topbar__user">
                 <div class="topbar__avatar" aria-hidden="true">{{ userInitial }}</div>
                 <div class="topbar__identity">
@@ -46,7 +54,7 @@ import { SafeHtmlPipe } from './shared/safe-html.pipe';
                 </div>
               </div>
               <button class="btn btn--ghost btn--sm" id="btn-logout" (click)="onLogout()" title="Cerrar sesión" aria-label="Cerrar sesión">
-                <span [innerHTML]="iconLogout | safeHtml"></span><span class="logout-label">Salir</span>
+                <span><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons.svg#logout" /></svg></span><span class="logout-label">Salir</span>
               </button>
             </div>
           </header>
@@ -67,13 +75,8 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit, AfterView
   userEmail = '';
   userInitial = 'U';
 
-  iconPools = icon('pools');
-  iconClose = icon('close');
-  iconWater = icon('water');
-  iconMenu = icon('menu');
-  iconLogout = icon('logout');
-  navHtml = renderNavigation('/dashboard');
-  themeToggleHtml = renderThemeToggle();
+  navSections = sections;
+  isDarkTheme = document.documentElement.dataset.theme === 'dark';
 
   private sub?: Subscription;
   private disposeNav?: () => void;
@@ -142,8 +145,7 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit, AfterView
       '/login': 'Iniciar Sesión'
     };
     this.currentTitle = titles[this.currentPath] || 'By Fekas Corp.';
-    this.navHtml = renderNavigation(this.currentPath);
-    this.themeToggleHtml = renderThemeToggle();
+    this.isDarkTheme = document.documentElement.dataset.theme === 'dark';
   }
 
   private rebindUi(): void {
