@@ -95,3 +95,6 @@ dumps/
 *.njsproj
 *.sln
 *.sw?
+
+# Despliegue con Docker: versiones en marcha en este servidor
+deploy/.version-*

@@ -26,6 +26,9 @@ jobs:
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
+      # Código enredado, recursividad sin revisar, await en bucles, fugas de escuchas, duplicados.
+      - run: npm run calidad
+      - run: npm run test:calidad
       - run: npm run build
 
   e2e:
@@ -44,6 +47,49 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  # TEST-01: interfaz, API y MongoDB reales (temporal), sin simular la API.
+  e2e-real:
+    name: End-to-end tests against the real API
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+      - run: npm ci
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm run test:e2e:real
+        working-directory: frontend
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-real-resultados
+          path: frontend/test-results
+          retention-days: 7
+
+  # OPS-03: las imágenes de despliegue se construyen en cada cambio y la definición de Compose es válida.
+  imagenes:
+    name: Deployment images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t camaronera-api:ci backend
+      - run: docker build -f deploy/web.Dockerfile -t camaronera-web:ci .
+      - name: Validate deploy/compose.yml
+        run: docker compose -f deploy/compose.yml --env-file deploy/.env.example config --quiet
+        env:
+          VERSION: ci
+          TURNSTILE_SITE_KEY: ci
+          TURNSTILE_SECRET: ci
 
   backend:
     name: Backend tests and dependency audit

@@ -2,12 +2,13 @@
 /* Controlador de autenticación: Login, Refresh Token y Logout.
    Login verifica Argon2id y crea sesión con token par (access + refresh).
    Refresh rota atómicamente el refresh token y JTI. */
+const { registro } = require('../config/registro');
 const jwt = require('jsonwebtoken');
 const argon2 = require('argon2');
 const { randomBytes, randomUUID } = require('node:crypto');
 const { env } = require('../config/env');
-const { id, sha, safeText } = require('../config/helpers');
-const { Usuario, Rol, Permiso, Sesion } = require('../models/usuario.model');
+const { id, sha } = require('../config/helpers');
+const { Usuario, Sesion, hashContrasena } = require('../models/usuario.model');
 const { Auditoria } = require('../models/auditoria.model');
 
 const cookieOptions = {
@@ -26,6 +27,23 @@ function createAccess(user, sessionId, jti) {
   );
 }
 
+// Dos pestañas o una red móvil que repite la petición pueden presentar el token recién rotado.
+const GRACIA_REFRESH_MS = 30_000;
+// Pasado este plazo desde el login hay que volver a identificarse, aunque la sesión se use a diario.
+const SESION_MAXIMA_MS = 30 * 24 * 3600 * 1000;
+
+/** Registra eventos de acceso; si la auditoría falla, la operación sigue y queda el aviso en el log. */
+async function auditarAcceso(req, { tenantId, userId, accion, resultado = 'exito', detalle }) {
+  try {
+    await Auditoria.create({
+      tenant_id: tenantId, usuario_id: userId, accion, recurso: 'sesiones_activas', recurso_id: userId,
+      fecha: new Date(), ip_hash: sha(req.ip || ''), resultado, ...(detalle ? { detalle } : {})
+    });
+  } catch (error) { registro.error('auditoria_fallida', { que: 'el acceso', mensaje: error.message }); }
+}
+
+const inicioDe = session => (session.created_at || session._id.getTimestamp()).getTime();
+
 function tokenPair() {
   return {
     refresh: randomBytes(32).toString('base64url'),
@@ -33,35 +51,35 @@ function tokenPair() {
   };
 }
 
-async function audit(req, accion, recurso, recursoId, resultado, detalle = '') {
-  const cleaned = safeText(detalle).slice(0, 500);
-  await Auditoria.create({
-    tenant_id: req.auth?.tenantId || id(req.data?.tenant_id),
-    usuario_id: req.auth?.userId,
-    accion, recurso,
-    recurso_id: recursoId,
-    fecha: new Date(),
-    ip_hash: sha(req.ip || ''),
-    resultado,
-    ...(cleaned ? { detalle: cleaned } : {})
-  });
-}
+// SEC-04: sin usuario se verifica igual contra un hash con los mismos parámetros, para que el tiempo
+// de respuesta no revele si el correo existe.
+let hashFicticio;
+const verificarFicticio = async password => {
+  hashFicticio ??= hashContrasena(randomBytes(32).toString('hex'));
+  await argon2.verify(await hashFicticio, password).catch(() => false);
+  return false;
+};
 
 // POST /auth/login
 async function login(req, res, next) {
   try {
     const { tenant_id, email, password } = req.data;
-    const filter = {
-      email: email.toLowerCase(),
-      activo: true
-    };
-    if (tenant_id) {
-      filter.tenant_id = id(tenant_id);
+    const filter = { email: email.toLowerCase(), activo: true };
+    if (tenant_id) filter.tenant_id = id(tenant_id);
+
+    // SEC-05: el correo es único en todo el sistema (índice uniq_usuario_email_global). Si una base
+    // antigua aún tiene el mismo correo en dos empresas, entra quien tenga la contraseña correcta.
+    const candidatos = await Usuario.find(filter).select('+password_hash').limit(5);
+    let user = null;
+    // secuencial: se detiene en el primer candidato con la contraseña correcta (como mucho 5).
+    for (const candidato of candidatos) {
+      if (await argon2.verify(candidato.password_hash, password)) { user = candidato; break; }
     }
+    if (!candidatos.length) await verificarFicticio(password);
 
-    const user = await Usuario.findOne(filter).select('+password_hash');
-
-    if (!user || !(await argon2.verify(user.password_hash, password))) {
+    if (!user) {
+      await Promise.all(candidatos.map(candidato =>
+        auditarAcceso(req, { tenantId: candidato.tenant_id, userId: candidato._id, accion: 'login', resultado: 'denegado' })));
       return res.status(401).json({ error: 'Credenciales inválidas' });
     }
 
@@ -79,6 +97,7 @@ async function login(req, res, next) {
 
     // Actualizar último acceso
     await Usuario.updateOne({ _id: user._id }, { $set: { ultimo_acceso: new Date() } });
+    await auditarAcceso(req, { tenantId: user.tenant_id, userId: user._id, accion: 'login' });
 
     res.cookie('refresh_token', `${session._id}.${refresh}`, cookieOptions);
     res.json({
@@ -102,14 +121,27 @@ async function refresh(req, res, next) {
     if (!match) return res.status(401).json({ error: 'Sesión inválida' });
 
     const oldHash = sha(match[2]);
-    const userSession = await Sesion.findOne({
-      _id: id(match[1]),
-      refresh_hash: oldHash,
-      revocada: false,
-      expires_at: { $gt: new Date() }
-    });
-
+    const userSession = await Sesion.findOne({ _id: id(match[1]), revocada: false, expires_at: { $gt: new Date() } });
     if (!userSession) return res.status(401).json({ error: 'Sesión inválida' });
+
+    if (userSession.refresh_hash !== oldHash) {
+      // Un token ya rotado que vuelve pasada la ventana de gracia indica que alguien lo copió: se cierra la sesión.
+      const reutilizado = userSession.refresh_anterior_hash === oldHash &&
+        Date.now() - (userSession.rotada_en?.getTime() || 0) > GRACIA_REFRESH_MS;
+      if (reutilizado) {
+        await Sesion.updateOne({ _id: userSession._id },
+          { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'refresh_reutilizado' } });
+        await auditarAcceso(req, { tenantId: userSession.tenant_id, userId: userSession.usuario_id,
+          accion: 'refresh', resultado: 'denegado', detalle: 'Token de renovación reutilizado; sesión revocada' });
+      }
+      return res.status(401).json({ error: 'Sesión inválida' });
+    }
+    const limite = inicioDe(userSession) + SESION_MAXIMA_MS;
+    if (Date.now() >= limite) {
+      await Sesion.updateOne({ _id: userSession._id },
+        { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'duracion_maxima' } });
+      return res.status(401).json({ error: 'Sesión vencida; vuelva a iniciar sesión' });
+    }
 
     const user = await Usuario.findOne({
       _id: userSession.usuario_id,
@@ -124,9 +156,10 @@ async function refresh(req, res, next) {
       {
         $set: {
           refresh_hash: sha(newRefresh),
+          refresh_anterior_hash: oldHash,
           jti_hash: sha(jti),
           rotada_en: new Date(),
-          expires_at: new Date(Date.now() + cookieOptions.maxAge)
+          expires_at: new Date(Math.min(Date.now() + cookieOptions.maxAge, limite))
         }
       },
       { returnDocument: 'after' }
@@ -134,7 +167,7 @@ async function refresh(req, res, next) {
 
     if (!session) return res.status(401).json({ error: 'Sesión reutilizada' });
 
-    res.cookie('refresh_token', `${session._id}.${newRefresh}`, cookieOptions);
+    res.cookie('refresh_token', `${session._id}.${newRefresh}`, { ...cookieOptions, maxAge: Math.min(cookieOptions.maxAge, limite - Date.now()) });
     res.json({
       access_token: createAccess(user, session._id, jti),
       token_type: 'Bearer',
@@ -149,22 +182,39 @@ async function refresh(req, res, next) {
   } catch (e) { next(e); }
 }
 
+// POST /api/cuenta/contrasena  { actual, nueva }: cambia la propia contraseña y cierra las demás sesiones.
+async function cambiarContrasena(req, res, next) {
+  try {
+    const { actual, nueva } = req.data;
+    const user = await Usuario.findOne({ _id: req.auth.userId, tenant_id: req.auth.tenantId, activo: true }).select('+password_hash');
+    if (!user || !(await argon2.verify(user.password_hash, actual))) {
+      await auditarAcceso(req, { tenantId: req.auth.tenantId, userId: req.auth.userId, accion: 'cambiar_contrasena', resultado: 'denegado' });
+      return res.status(403).json({ error: 'La contraseña actual no es correcta' });
+    }
+    if (await argon2.verify(user.password_hash, nueva)) {
+      return res.status(400).json({ error: 'La nueva contraseña debe ser distinta de la actual' });
+    }
+    // updateOne y no save(): un usuario cargado desde la base puede no cumplir el esquema completo.
+    await Usuario.updateOne({ _id: user._id, tenant_id: user.tenant_id },
+      { $set: { password_hash: await hashContrasena(nueva), contrasena_cambiada_at: new Date() } });
+    const { modifiedCount } = await Sesion.updateMany(
+      { usuario_id: user._id, tenant_id: user.tenant_id, revocada: false, _id: { $ne: req.auth.sessionId } },
+      { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'cambio_contrasena' } }
+    );
+    await auditarAcceso(req, { tenantId: user.tenant_id, userId: user._id, accion: 'cambiar_contrasena',
+      detalle: `${modifiedCount} sesiones cerradas` });
+    res.json({ sesiones_cerradas: modifiedCount });
+  } catch (e) { next(e); }
+}
+
 // POST /api/logout
 async function logout(req, res, next) {
   try {
-    const match = /^Bearer (.+)$/.exec(req.get('authorization') || '');
-    if (!match) return res.status(401).json({ error: 'Token requerido' });
-
-    const payload = jwt.verify(match[1], env.JWT_SECRET, {
-      algorithms: ['HS256'],
-      audience: 'by-fekas-erp',
-      issuer: 'by-fekas-corp'
-    });
-
     await Sesion.updateOne(
-      { _id: id(payload.sid), tenant_id: req.auth.tenantId, usuario_id: req.auth.userId },
-      { $set: { revocada: true } }
+      { _id: req.auth.sessionId, tenant_id: req.auth.tenantId, usuario_id: req.auth.userId },
+      { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'logout' } }
     );
+    await auditarAcceso(req, { tenantId: req.auth.tenantId, userId: req.auth.userId, accion: 'logout' });
 
     res.clearCookie('refresh_token', {
       path: '/auth', httpOnly: true,
@@ -175,4 +225,4 @@ async function logout(req, res, next) {
   } catch (e) { next(e); }
 }
 
-module.exports = { login, refresh, logout, audit, cookieOptions };
+module.exports = { login, refresh, logout, cambiarContrasena, cookieOptions, auditarAcceso, SESION_MAXIMA_MS };

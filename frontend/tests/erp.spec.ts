@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { modules } from '../src/core/extended-modules';
 
 // Datos ficticios. Ninguna prueba se conecta a MongoDB ni envía peticiones al backend.
 const ids = { piscina: '111111111111111111111111', granja: '222222222222222222222222', ciclo: '333333333333333333333333', lote: '444444444444444444444444' };
@@ -12,6 +13,7 @@ const pools = [
 async function mockApi(page: Page, authenticated = true) {
   await page.route('**/api/**', async route => {
     const path = new URL(route.request().url()).pathname;
+    const modulePath = path.split('/')[2];
     const body = path === '/api/piscinas' ? pools
       : path === '/api/granjas' ? [{ id: ids.granja, _id: ids.granja, nombre: 'Granja Principal', codigo: 'G-01' }]
       : path === '/api/ciclos/siguiente' ? {
@@ -24,7 +26,9 @@ async function mockApi(page: Page, authenticated = true) {
       : path === '/api/lotes' ? [{ id: ids.lote, _id: ids.lote, codigo_lote: 'L-2026-01', cantidad_actual: 500, granja_id: ids.granja, bodega_id: 'b-01', costo_unitario: 1.5 }]
       : path === '/api/proveedores' && route.request().method() === 'GET' ? [{ id: 'provider-1', nombre: 'Balanceados del Pacífico', email_contacto: 'ventas@example.test', activo: true }]
       : path === '/api/ordenes' ? [{ numero_orden: 'OC-2026-004', fecha: '2026-10-29T12:00:00Z', estado: 'aprobada', total: 2450 }]
-      : { id: 'registro-prueba', alerta: false };
+      : modules.some(module => module.key === modulePath) && route.request().method() === 'GET'
+        ? (path.endsWith('/opciones') ? {} : [])
+        : { id: 'registro-prueba', alerta: false };
     await route.fulfill({ json: body });
   });
   await page.route('**/auth/**', route => {
@@ -121,7 +125,7 @@ test('acceso, error recuperable y cierre de sesión', async ({ page }, info) => 
   await page.goto('/#/login');
   expect(await page.evaluate(() => localStorage.getItem('access_token'))).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('user'))).toBeNull();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bienvenido de nuevo.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Iniciar sesión');
   await expect(page.getByText(/Monitoreo satelital|predictivo|6\.8 mg\/L|100%/)).toHaveCount(0);
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('login.png'), fullPage: true });
@@ -178,7 +182,7 @@ test('dashboard conserva indicadores, alertas y enlaces', async ({ page }, info)
   await expect(page.locator('#stat-alerts')).toHaveText('1');
   await expect(page.locator('#stat-biomass')).toHaveText((20700).toLocaleString('es-EC', { maximumFractionDigits: 0 }));
   await expect(page.locator('#dashboard-status')).toContainText('Última lectura de agua:');
-  await expect(page.locator('#stat-biomass-source')).toContainText('estimación de ciclos activos');
+  await expect(page.locator('#stat-biomass-source')).toContainText('Actualizada:');
   await expect(page.locator('.alert-tile')).toHaveCount(1);
   await expect(page.locator('.table tbody tr')).toHaveCount(3);
   await expect(page.locator('.table th').last()).toHaveText('Última lectura de agua');
@@ -202,7 +206,7 @@ test('mediciones muestran unidad, fecha y origen con teclado y en tableta', asyn
   await page.route('**/api/piscinas', route => route.fulfill({ json: [{ ...pools[0], codigo: longCode }] }));
   await page.goto('/#/piscinas');
   await expect(page.locator('.pool-card__code')).toHaveText(longCode);
-  await expect(page.locator('.pool-card').first()).toContainText('Fuente: registro de parámetros de agua');
+  await expect(page.locator('.pool-card').first()).toContainText('Última lectura de agua:');
   await expect(page.locator('.pool-card').first()).toContainText('Última alimentación');
   await expect(page.locator('.pool-card').first()).toContainText('O₂ (mg/L)');
   await noOverflow(page);
@@ -218,7 +222,7 @@ test('menú móvil accesible y navegación entre todos los módulos', async ({ p
     await expect(page.locator('#app-sidebar')).toHaveJSProperty('inert', true);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await page.getByRole('link', { name: 'Compras y proveedores', exact: true }).focus();
+    await page.getByRole('link', { name: 'Mi cuenta', exact: true }).focus();
     await page.keyboard.press('Tab');
     await expect(page.getByRole('link', { name: 'By Fekas Corp., inicio' })).toBeFocused();
     await page.keyboard.press('Escape');
@@ -233,6 +237,23 @@ test('menú móvil accesible y navegación entre todos los módulos', async ({ p
     await noOverflow(page);
     await expect(page.locator('.layout__content')).toHaveJSProperty('inert', false);
   }
+});
+
+test('los nueve módulos nuevos son navegables y clientes registra datos', async ({ page }) => {
+  await mockApi(page);
+  for (const module of modules) {
+    await page.goto(`/#/${module.key}`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(module.title);
+    await expect(page.getByText('No hay registros visibles en este módulo.')).toBeVisible();
+    await noOverflow(page);
+  }
+  await page.goto('/#/clientes');
+  await page.getByLabel('Código').fill('CL-TEST');
+  await page.getByLabel('Razón social').fill('Empacadora de ensayo');
+  await page.getByLabel('RUC').fill('1234567890123');
+  const request = page.waitForRequest(req => req.url().endsWith('/api/clientes') && req.method() === 'POST');
+  await page.getByRole('button', { name: 'Guardar registro' }).click();
+  expect((await request).postDataJSON()).toEqual({ codigo: 'CL-TEST', nombre: 'Empacadora de ensayo', ruc: '1234567890123' });
 });
 
 const operations = [
@@ -306,17 +327,17 @@ test('compras mantiene el formulario de proveedor y sus datos', async ({ page },
   await page.goto('/#/compras');
   await expect(page.getByText('OC-2026-004')).toBeVisible();
   await page.getByRole('button', { name: 'Nuevo proveedor' }).click();
-  await expect(page.locator('#prov-nombre')).toBeFocused();
+  await expect(page.locator('#prov-codigo')).toBeFocused();
+  await page.locator('#prov-codigo').fill('PROV-9');
   await page.locator('#prov-nombre').fill('Proveedor de prueba');
   await page.locator('#prov-ruc').fill('0991234567001');
   await page.locator('#prov-contacto').fill('Ana');
-  await page.locator('#prov-email').fill('ana@example.test');
   await page.locator('#prov-cuenta').fill('1234567890');
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('compras.png'), fullPage: true });
   const request = page.waitForRequest(request => request.url().endsWith('/api/proveedores') && request.method() === 'POST');
   await page.getByRole('button', { name: 'Guardar proveedor' }).click();
-  expect((await request).postDataJSON()).toEqual({ nombre: 'Proveedor de prueba', ruc: '0991234567001', contacto: 'Ana', email: 'ana@example.test', cuenta_bancaria: '1234567890' });
+  expect((await request).postDataJSON()).toEqual({ codigo: 'PROV-9', nombre: 'Proveedor de prueba', ruc: '0991234567001', contacto: 'Ana', cuenta_bancaria: '1234567890' });
   await expect(page.locator('#modal-prov')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Nuevo proveedor' })).toHaveAttribute('aria-expanded', 'false');
 });

@@ -1,16 +1,17 @@
-import { Component, OnInit, OnDestroy, AfterViewInit, AfterViewChecked, ElementRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, AfterViewInit, ElementRef, signal } from '@angular/core';
 import { Router, NavigationEnd, RouterOutlet } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import { getUser, logout } from '../services/auth.service';
 import { initNavigation, sections } from '../shared/navigation';
 import { initThemeToggle } from '../shared/theme';
+import { modules } from '../core/extended-modules';
 
 @Component({
   selector: 'app-root',
   standalone: true,
   imports: [RouterOutlet],
   template: `
-    @if (isLoginRoute) {
+    @if (isLoginRoute()) {
       <main id="router-outlet">
         <router-outlet></router-outlet>
       </main>
@@ -28,7 +29,7 @@ import { initThemeToggle } from '../shared/theme';
             @for (section of navSections; track section.label) {
               <div class="sidebar-section"><p class="sidebar-section__title">{{ section.label }}</p>
                 @for (item of section.items; track item.path) {
-                  <a [href]="'#' + item.path" class="nav-item" [class.active]="item.path === currentPath" [attr.aria-current]="item.path === currentPath ? 'page' : null">
+                  <a [href]="'#' + item.path" class="nav-item" [class.active]="item.path === currentPath()" [attr.aria-current]="item.path === currentPath() ? 'page' : null">
                     <svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use [attr.href]="'/icons.svg#' + item.icon" /></svg><span>{{ item.label }}</span>
                   </a>
                 }
@@ -42,15 +43,15 @@ import { initThemeToggle } from '../shared/theme';
           <header class="layout__topbar">
             <div class="topbar__context">
               <button id="btn-toggle-menu" class="btn btn--ghost mobile-menu-toggle" aria-label="Abrir menú" aria-controls="app-sidebar" aria-expanded="false"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="/icons.svg#menu" /></svg></button>
-              <span class="topbar__workspace">Espacio de trabajo</span><span class="topbar__divider" aria-hidden="true">/</span><span class="topbar__title">{{ currentTitle }}</span>
+              <span class="topbar__workspace">Espacio de trabajo</span><span class="topbar__divider" aria-hidden="true">/</span><span class="topbar__title">{{ currentTitle() }}</span>
             </div>
             <div class="topbar__actions">
-              <span><button type="button" class="btn theme-toggle" data-theme-toggle aria-label="Modo oscuro" [attr.aria-pressed]="isDarkTheme" [title]="isDarkTheme ? 'Cambiar al tema claro' : 'Cambiar al tema oscuro'"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use [attr.href]="isDarkTheme ? '/icons.svg#moon' : '/icons.svg#sun'" /></svg><span class="theme-toggle__label">Modo oscuro</span></button></span>
+              <span><button type="button" class="btn theme-toggle" data-theme-toggle aria-label="Modo oscuro" [attr.aria-pressed]="isDarkTheme()" [title]="isDarkTheme() ? 'Cambiar al tema claro' : 'Cambiar al tema oscuro'"><svg class="icon" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use [attr.href]="isDarkTheme() ? '/icons.svg#moon' : '/icons.svg#sun'" /></svg><span class="theme-toggle__label">Modo oscuro</span></button></span>
               <div class="topbar__user">
-                <div class="topbar__avatar" aria-hidden="true">{{ userInitial }}</div>
+                <div class="topbar__avatar" aria-hidden="true">{{ userInitial() }}</div>
                 <div class="topbar__identity">
-                  <span class="topbar__name">{{ userName }}</span>
-                  <span class="topbar__email">{{ userEmail }}</span>
+                  <span class="topbar__name">{{ userName() }}</span>
+                  <span class="topbar__email">{{ userEmail() }}</span>
                 </div>
               </div>
               <button class="btn btn--ghost btn--sm" id="btn-logout" (click)="onLogout()" title="Cerrar sesión" aria-label="Cerrar sesión">
@@ -67,16 +68,16 @@ import { initThemeToggle } from '../shared/theme';
     }
   `
 })
-export class AppComponent implements OnInit, OnDestroy, AfterViewInit, AfterViewChecked {
-  isLoginRoute = false;
-  currentTitle = 'Dashboard de Operaciones';
-  currentPath = '/dashboard';
-  userName = 'Usuario';
-  userEmail = '';
-  userInitial = 'U';
+export class AppComponent implements OnInit, OnDestroy, AfterViewInit {
+  readonly isLoginRoute = signal(false);
+  readonly currentTitle = signal('Resumen operativo');
+  readonly currentPath = signal('/dashboard');
+  readonly userName = signal('Usuario');
+  readonly userEmail = signal('');
+  readonly userInitial = signal('U');
 
   navSections = sections;
-  isDarkTheme = document.documentElement.dataset.theme === 'dark';
+  readonly isDarkTheme = signal(document.documentElement.dataset.theme === 'dark');
 
   private sub?: Subscription;
   private disposeNav?: () => void;
@@ -99,15 +100,6 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit, AfterView
     this.rebindUi();
   }
 
-  ngAfterViewChecked(): void {
-    this.el.nativeElement.querySelectorAll('[data-back]').forEach((btn: HTMLElement) => {
-      if (!btn.dataset['boundBack']) {
-        btn.dataset['boundBack'] = 'true';
-        btn.addEventListener('click', () => history.back());
-      }
-    });
-  }
-
   ngOnDestroy(): void {
     this.sub?.unsubscribe();
     this.disposeNav?.();
@@ -127,31 +119,37 @@ export class AppComponent implements OnInit, OnDestroy, AfterViewInit, AfterView
 
   private updateContext(): void {
     const rawUrl = this.router.url.split('?')[0];
-    this.currentPath = rawUrl && rawUrl !== '/' ? rawUrl : '/dashboard';
-    this.isLoginRoute = this.currentPath.includes('login');
+    const path = rawUrl && rawUrl !== '/' ? rawUrl : '/dashboard';
+    this.currentPath.set(path);
+    this.isLoginRoute.set(path.includes('login'));
 
     const user = getUser();
-    this.userName = user?.nombre || 'Usuario';
-    this.userEmail = user?.email || '';
-    this.userInitial = (this.userName.charAt(0) || 'U').toUpperCase();
+    const name = user?.nombre || 'Usuario';
+    this.userName.set(name);
+    this.userEmail.set(user?.email || '');
+    this.userInitial.set((name.charAt(0) || 'U').toUpperCase());
 
     const titles: Record<string, string> = {
-      '/dashboard': 'Dashboard de Operaciones',
+      '/dashboard': 'Resumen operativo',
       '/piscinas': 'Piscinas y Estanques',
+      '/mapa': 'Mapa de Piscinas',
       '/form-muestreo': 'Muestreo Biométrico',
       '/form-agua': 'Calidad del Agua',
       '/form-alimentacion': 'Registro de Alimentación',
       '/compras': 'Compras y Proveedores',
+      '/usuarios': 'Usuarios y Accesos',
+      '/cuenta': 'Mi Cuenta',
       '/login': 'Iniciar Sesión'
     };
-    this.currentTitle = titles[this.currentPath] || 'By Fekas Corp.';
-    this.isDarkTheme = document.documentElement.dataset.theme === 'dark';
+    for (const module of modules) titles[`/${module.key}`] = module.title;
+    this.currentTitle.set(titles[path] || 'By Fekas Corp.');
+    this.isDarkTheme.set(document.documentElement.dataset['theme'] === 'dark');
   }
 
   private rebindUi(): void {
     this.disposeNav?.();
     this.disposeNav = undefined;
-    if (!this.isLoginRoute && document.getElementById('app-sidebar') && document.getElementById('btn-toggle-menu')) {
+    if (!this.isLoginRoute() && document.getElementById('app-sidebar') && document.getElementById('btn-toggle-menu')) {
       this.disposeNav = initNavigation();
     }
     initThemeToggle(this.el.nativeElement);

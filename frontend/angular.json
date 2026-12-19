@@ -28,6 +28,9 @@
                 "input": "public"
               }
             ],
+            "allowedCommonJsDependencies": [
+              "leaflet"
+            ],
             "styles": [
               "src/theme/variables.css"
             ]

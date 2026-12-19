@@ -1,5 +1,4 @@
 import { login } from '../../services/auth.service';
-import { showToast } from '../../core/toast';
 import { icon } from '../../shared/ui';
 import { renderThemeToggle } from '../../shared/theme';
 import { mountLoginChallenge } from '../../services/turnstile.service';
@@ -22,9 +21,7 @@ export function renderLogin(): string {
         </div>
 
         <div class="login-story__content">
-          <p class="eyebrow story-eyebrow">ERP para granjas camaroneras</p>
-          <h2 class="story-headline">Cada piscina.<br>Cada ciclo.<br><span class="story-headline__accent">Todo conectado.</span></h2>
-          <p class="login-story__description">Consulta el estado de tus piscinas y registra agua, muestreos y alimentación. Compras y proveedores tienen su propio espacio de trabajo.</p>
+          <h2 class="story-headline">Gestión de granjas camaroneras</h2>
           <ul class="login-story__features">
             <li>Piscinas y ciclos de cultivo</li>
             <li>Registros de campo con fecha y unidad</li>
@@ -32,19 +29,16 @@ export function renderLogin(): string {
           </ul>
         </div>
 
-        <p class="login-story__footer">By Fekas Corp. · Del campo a la gestión · Plataforma Acuícola</p>
+        <p class="login-story__footer">By Fekas Corp.</p>
       </aside>
 
       <div class="login-panel">
-        <div class="login-panel__ambient" aria-hidden="true"></div>
         <div class="login-theme-controls">${renderThemeToggle()}</div>
 
         <div class="login-card">
           <div class="login-card__brand">
             <div class="login-card__logo brand-mark">${icon('pools')}</div>
-            <p class="eyebrow">By Fekas Corp. / Acceso</p>
-            <h1 class="login-card__title">Bienvenido de nuevo.</h1>
-            <p class="login-card__desc">Ingresa a tu espacio de trabajo para continuar con la operación.</p>
+            <h1 class="login-card__title">Iniciar sesión</h1>
           </div>
 
           <form id="login-form" autocomplete="on">
@@ -122,7 +116,6 @@ export async function initLogin() {
 
     try {
       await login(email, password, challenge.token());
-      showToast('¡Bienvenido al sistema!', 'success');
       window.location.hash = '#/dashboard';
     } catch (err: unknown) {
       challenge.reset();

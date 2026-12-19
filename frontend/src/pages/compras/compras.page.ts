@@ -1,10 +1,12 @@
-import { fetchProveedores, fetchOrdenes, crearProveedor } from '../../services/compras.service';
+import { fetchProveedores, crearProveedor } from '../../services/compras.service';
+import { initOrdenes, renderOrdenes } from './ordenes';
 import { showToast } from '../../core/toast';
 import { escapeHtml, icon, pageHeader } from '../../shared/ui';
+import { RetryKey } from '../../shared/form-helpers';
 
 export function renderCompras(): string {
   return `
-    ${pageHeader('Compras y proveedores', 'Tu red de abastecimiento y las órdenes de insumos, en un solo lugar.', 'Abastecimiento', `<button class="btn btn--primary" id="btn-toggle-modal-prov" aria-controls="modal-prov" aria-expanded="false">${icon('plus')} Nuevo proveedor</button>`)}
+    ${pageHeader('Compras y proveedores', '', `<button class="btn btn--primary" id="btn-toggle-modal-prov" aria-controls="modal-prov" aria-expanded="false">${icon('plus')} Nuevo proveedor</button>`)}
 
     <section id="modal-prov" class="card provider-panel animate-card-enter" aria-labelledby="provider-title" style="display:none;">
       <div class="card__header">
@@ -14,28 +16,27 @@ export function renderCompras(): string {
       <form id="form-nuevo-prov">
         <div class="form-row">
           <div class="form-group">
+            <label class="form-label" for="prov-codigo">Código *</label>
+            <input class="form-input" id="prov-codigo" required maxlength="40" placeholder="PROV-001" />
+          </div>
+          <div class="form-group">
             <label class="form-label" for="prov-nombre">Razón Social / Nombre *</label>
             <input class="form-input" id="prov-nombre" required placeholder="Ej: Balanceados del Pacífico S.A." />
           </div>
           <div class="form-group">
             <label class="form-label" for="prov-ruc">RUC *</label>
-            <input class="form-input" id="prov-ruc" required placeholder="0992345678001" pattern="\\d{13}" />
+            <input class="form-input" id="prov-ruc" required placeholder="0992345678001" pattern="\\d{10,13}" inputmode="numeric" />
           </div>
+        <div class="form-row">
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label" for="prov-contacto">Persona de Contacto</label>
-            <input class="form-input" id="prov-contacto" placeholder="Ing. Carlos Mendoza" />
+            <label class="form-label" for="prov-contacto">Contacto (persona o correo)</label>
+            <input class="form-input" id="prov-contacto" maxlength="160" placeholder="Ing. Carlos Mendoza · ventas@proveedor.com" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="prov-email">Correo Electrónico</label>
-            <input class="form-input" type="email" id="prov-email" placeholder="ventas@proveedor.com" />
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" for="prov-cuenta">Cuenta bancaria</label>
-            <input class="form-input" id="prov-cuenta" placeholder="Cta Cte Banco Pichincha ..." />
+            <label class="form-label" for="prov-cuenta">Cuenta bancaria *</label>
+            <input class="form-input" id="prov-cuenta" required minlength="8" maxlength="40" placeholder="Cta Cte Banco Pichincha ..." />
           </div>
         </div>
         <div class="form-actions">
@@ -47,7 +48,7 @@ export function renderCompras(): string {
     <div class="purchases-grid">
       <div class="card animate-card-enter delay-1">
         <div class="card__header">
-          <h2 class="card__title">Directorio de Proveedores</h2>
+          <h2 class="card__title">Proveedores</h2>
         </div>
         <div id="container-proveedores">
           <div class="loading-overlay">
@@ -58,15 +59,7 @@ export function renderCompras(): string {
       </div>
 
       <div class="card animate-card-enter delay-2">
-        <div class="card__header">
-          <h2 class="card__title">Órdenes de Compra de Insumos</h2>
-        </div>
-        <div id="container-ordenes">
-          <div class="loading-overlay">
-            <div class="spinner"></div>
-            <span>Cargando órdenes…</span>
-          </div>
-        </div>
+        ${renderOrdenes()}
       </div>
     </div>
   `;
@@ -74,16 +67,17 @@ export function renderCompras(): string {
 
 export async function initCompras() {
   const containerProv = document.getElementById('container-proveedores')!;
-  const containerOrd = document.getElementById('container-ordenes')!;
   const modalProv = document.getElementById('modal-prov')!;
   const btnToggle = document.getElementById('btn-toggle-modal-prov')!;
   const btnClose = document.getElementById('btn-close-modal-prov')!;
   const formProv = document.getElementById('form-nuevo-prov') as HTMLFormElement;
 
+  const retry = new RetryKey();
+
   function setProviderPanel(open: boolean) {
     modalProv.style.display = open ? 'block' : 'none';
     btnToggle.setAttribute('aria-expanded', String(open));
-    if (open) document.getElementById('prov-nombre')?.focus();
+    if (open) document.getElementById('prov-codigo')?.focus();
     else btnToggle.focus();
   }
   btnToggle.addEventListener('click', () => setProviderPanel(modalProv.style.display === 'none'));
@@ -97,13 +91,14 @@ export async function initCompras() {
     const btn = document.getElementById('btn-submit-prov') as HTMLButtonElement;
     btn.disabled = true;
     try {
-      await crearProveedor({
-        nombre: (document.getElementById('prov-nombre') as HTMLInputElement).value.trim(),
-        ruc: (document.getElementById('prov-ruc') as HTMLInputElement).value.trim(),
-        contacto: (document.getElementById('prov-contacto') as HTMLInputElement).value.trim(),
-        email: (document.getElementById('prov-email') as HTMLInputElement).value.trim(),
-        cuenta_bancaria: (document.getElementById('prov-cuenta') as HTMLInputElement).value.trim()
-      });
+      const valor = (id: string) => (document.getElementById(id) as HTMLInputElement).value.trim();
+      const contacto = valor('prov-contacto');
+      const payload = {
+        codigo: valor('prov-codigo'), nombre: valor('prov-nombre'), ruc: valor('prov-ruc'),
+        cuenta_bancaria: valor('prov-cuenta'), ...(contacto ? { contacto } : {})
+      };
+      await crearProveedor(payload, retry.for(payload));
+      retry.reset();
       showToast('Proveedor registrado con datos cifrados', 'success');
       formProv.reset();
       setProviderPanel(false);
@@ -133,19 +128,17 @@ export async function initCompras() {
           <table class="table" aria-label="Directorio de proveedores">
             <thead>
               <tr>
-                <th>Razón Social</th>
-                <th>RUC</th>
+                <th>Código</th>
+                <th>Razón social</th>
                 <th>Contacto</th>
-                <th>Datos sensibles</th>
               </tr>
             </thead>
             <tbody>
               ${proveedores.map(p => `
                 <tr>
+                  <td>${escapeHtml(p.codigo || '—')}</td>
                   <td class="text-strong">${escapeHtml(p.nombre)}</td>
-                  <td>${escapeHtml(p.ruc || 'Protegido')}</td>
                   <td>${escapeHtml(p.email_contacto || '—')}</td>
-                  <td><span class="badge badge--neutral">Protegidos</span></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -157,46 +150,6 @@ export async function initCompras() {
     }
   }
 
-  async function cargarOrdenes() {
-    try {
-      const ordenes = await fetchOrdenes();
-      if (!ordenes || ordenes.length === 0) {
-        containerOrd.innerHTML = `
-          <div class="empty-state">
-            <p class="empty-state__text">No hay órdenes de compra registradas</p>
-          </div>
-        `;
-        return;
-      }
-      containerOrd.innerHTML = `
-        <div class="table-wrapper" tabindex="0" role="region" aria-label="Desplazar tabla de órdenes de compra">
-          <table class="table" aria-label="Órdenes de compra">
-            <thead>
-              <tr>
-                <th>N° Orden</th>
-                <th>Fecha</th>
-                <th>Estado</th>
-                <th>Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${ordenes.map(o => `
-                <tr>
-                  <td class="text-strong">${escapeHtml(o.numero_orden)}</td>
-                  <td>${new Date(o.fecha).toLocaleDateString('es-EC')}</td>
-                  <td><span class="badge badge--${o.estado === 'recibida' ? 'success' : o.estado === 'aprobada' ? 'info' : 'warning'}">${escapeHtml(o.estado)}</span></td>
-                  <td style="font-weight:600; color:var(--accent-primary);">$${(o.total || 0).toFixed(2)}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
-        </div>
-      `;
-    } catch {
-      containerOrd.innerHTML = '<p style="color:var(--text-muted); padding:16px;">Error cargando órdenes.</p>';
-    }
-  }
-
   cargarProveedores();
-  cargarOrdenes();
+  initOrdenes();
 }

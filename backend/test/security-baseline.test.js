@@ -22,7 +22,9 @@ test('fase 1: autorización con MongoDB temporal y datos sintéticos', async t =
   process.env.APP_ORIGIN = 'http://127.0.0.1:4200';
   const { app, connectDB } = require('../src/server');
   const { sha } = require('../src/config/helpers');
-  await connectDB();
+  await connectDB({ revisarEsquema: false });
+  // Las pruebas corren sobre el mismo esquema que deja la migración en una base nueva.
+  await require('../src/db/migrar').migrarTodo(require('mongoose').connection.db, { aplicar: true });
   const db = mongoose.connection.db;
 
   const tenantA = objectId(), tenantB = objectId();

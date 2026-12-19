@@ -10,7 +10,10 @@
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "calidad": "node scripts/calidad-codigo.mjs",
+    "test:calidad": "node --test scripts/calidad-codigo.test.mjs",
     "test:e2e": "playwright test",
+    "test:e2e:real": "playwright test --config playwright.real.config.ts",
     "test:e2e:ui": "playwright test --ui",
     "check": "npm run build && npm run test:e2e"
   },
@@ -19,6 +22,7 @@
     "@angular/cli": "^22.2.6",
     "@angular/compiler-cli": "^22.2.4",
     "@playwright/test": "^1.64.1",
+    "@types/leaflet": "^1.9.23",
     "typescript": "~6.0.3"
   },
   "dependencies": {
@@ -28,6 +32,7 @@
     "@angular/forms": "^22.2.4",
     "@angular/platform-browser": "^22.2.4",
     "@angular/router": "^22.2.4",
+    "leaflet": "^1.9.4",
     "rxjs": "^7.8.2",
     "tslib": "^2.9.1",
     "zone.js": "^0.16.3"

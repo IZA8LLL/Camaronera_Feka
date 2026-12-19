@@ -1,0 +1,9 @@
+# Nada de secretos ni datos locales dentro de la imagen.
+.env
+.env.*
+.local
+node_modules
+test
+test-support
+uploads
+*.log

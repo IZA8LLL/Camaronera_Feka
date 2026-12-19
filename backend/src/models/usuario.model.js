@@ -5,6 +5,9 @@ const mongoose = require('mongoose');
 const argon2 = require('argon2');
 const { schemaOptions } = require('../config/helpers');
 
+const PARAMETROS_ARGON2 = { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 1 };
+const hashContrasena = texto => argon2.hash(texto, PARAMETROS_ARGON2);
+
 const userSchema = new mongoose.Schema({
   tenant_id: { type: mongoose.Schema.Types.ObjectId, required: true, immutable: true },
   email: { type: String, required: true, lowercase: true, trim: true },
@@ -15,6 +18,7 @@ const userSchema = new mongoose.Schema({
   granja_ids: { type: [mongoose.Schema.Types.ObjectId], default: [], immutable: true },
   piscina_ids: { type: [mongoose.Schema.Types.ObjectId], default: [], immutable: true },
   ultimo_acceso: Date,
+  contrasena_cambiada_at: Date,
   cedula_cifrada: { type: Buffer, select: false },
   cedula_iv: { type: Buffer, select: false },
   cedula_tag: { type: Buffer, select: false }
@@ -25,12 +29,7 @@ userSchema.index({ tenant_id: 1, email: 1 }, { unique: true });
 // Hash Argon2id automático al guardar contraseña
 userSchema.pre('save', async function () {
   if (this.isModified('password_hash') && !this.password_hash.startsWith('$argon2id$')) {
-    this.password_hash = await argon2.hash(this.password_hash, {
-      type: argon2.argon2id,
-      memoryCost: 65536,
-      timeCost: 3,
-      parallelism: 1
-    });
+    this.password_hash = await hashContrasena(this.password_hash);
   }
 });
 
@@ -65,9 +64,13 @@ const sesionSchema = new mongoose.Schema({
   revocada: Boolean,
   ip_hash: String,
   user_agent: String,
-  rotada_en: Date
+  rotada_en: Date,
+  // Hash del refresh anterior: si reaparece fuera de la ventana de gracia, alguien lo copió.
+  refresh_anterior_hash: String,
+  revocada_at: Date,
+  revocada_motivo: String
 }, schemaOptions);
 
 const Sesion = mongoose.model('Sesion', sesionSchema, 'sesiones_activas');
 
-module.exports = { Usuario, Rol, Permiso, Sesion };
+module.exports = { Usuario, Rol, Permiso, Sesion, hashContrasena };

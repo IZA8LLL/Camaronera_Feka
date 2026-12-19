@@ -2,7 +2,7 @@
 /* Rutas públicas: Login y Refresh Token.
    Login requiere verificación Turnstile y rate limiting. */
 const { Router } = require('express');
-const { rateLimit } = require('express-rate-limit');
+const { crearLimitador } = require('../services/limites.service');
 const { sha } = require('../config/helpers');
 const { checkBot } = require('../middlewares/bot.middleware');
 const { validate, loginDto } = require('../middlewares/validate.middleware');
@@ -15,14 +15,18 @@ router.get('/config', (_req, res) => {
   res.json({ turnstile_site_key: env.NODE_ENV === 'production' ? env.TURNSTILE_SITE_KEY : null });
 });
 
-// Rate limiting para login: 5 intentos por IP+email en 15 minutos
-const loginLimit = rateLimit({
-  windowMs: 15 * 60_000,
-  limit: 5,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  keyGenerator: req => `${req.ip}:${sha(String(req.body?.email || '').toLowerCase())}`
-});
+// Login, en 15 minutos (SEC-12):
+// - 5 intentos por IP y correo;
+// - 20 fallidos por IP, sea cual sea el correo: frena probar una contraseña contra muchas cuentas;
+// - 10 fallidos por correo, desde cualquier IP: frena atacar una cuenta desde muchas direcciones.
+const correoDe = req => sha(String(req.body?.email || '').toLowerCase());
+const ESPERA = 'Demasiados intentos de inicio de sesión; espere 15 minutos';
+const loginLimit = crearLimitador({ nombre: 'login', ventanaMs: 15 * 60_000, limite: 5,
+  clave: req => `${req.ip}:${correoDe(req)}`, mensaje: ESPERA });
+const loginLimitIp = crearLimitador({ nombre: 'login-ip', ventanaMs: 15 * 60_000, limite: 20,
+  omitirExitosas: true, mensaje: ESPERA });
+const loginLimitCuenta = crearLimitador({ nombre: 'login-cuenta', ventanaMs: 15 * 60_000, limite: 10,
+  clave: correoDe, omitirExitosas: true, mensaje: ESPERA });
 
 // Verificar origen para refresh
 function cookieOrigin(req, res, next) {
@@ -35,7 +39,7 @@ function cookieOrigin(req, res, next) {
 }
 
 // POST /auth/login
-router.post('/login', loginLimit, checkBot, validate(loginDto), login);
+router.post('/login', loginLimitIp, loginLimitCuenta, loginLimit, checkBot, validate(loginDto), login);
 
 // POST /auth/refresh
 router.post('/refresh', cookieOrigin, refresh);

@@ -1,0 +1,34 @@
+.extended-page { max-width: 1440px; margin-inline: auto; }
+.extended-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, .85fr); gap: 22px; align-items: start; }
+.surface-card { min-width: 0; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 24px; }
+.surface-card h2 { font-size: 1.125rem; font-weight: 600; margin-bottom: 14px; }
+.extended-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.extended-heading span, .extended-hint { color: var(--text-muted); font-size: .875rem; }
+.extended-hint { margin-bottom: 22px; }
+.extended-records { display: grid; gap: 12px; }
+@media (min-width: 1051px) { .extended-form { position: sticky; top: 24px; } }
+.extended-record { min-width: 0; border: 1px solid var(--border-color); border-radius: 10px; background: var(--bg-subsurface); padding: 14px 16px; }
+.extended-record__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.extended-record__fields > div { min-width: 0; }
+.extended-record__label { display: block; color: var(--text-muted); font-size: .75rem; margin-bottom: 4px; }
+.extended-record__fields strong { display: block; color: var(--text-primary); font-size: .875rem; font-weight: 550; overflow-wrap: anywhere; }
+.extended-record__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.extended-form form { display: grid; gap: 14px; }
+.extended-form .form-group, .extended-action .form-group { display: grid; gap: 6px; margin: 0; }
+.extended-form .btn { justify-self: start; margin-top: 8px; }
+.extended-action { margin-top: 22px; max-width: 600px; }
+.extended-action p { color: var(--text-muted); font-size: .8125rem; overflow-wrap: anywhere; margin-bottom: 16px; }
+.extended-action form { display: grid; gap: 14px; }
+@media (max-width: 1050px) { .extended-layout { grid-template-columns: 1fr; } }
+@media (max-width: 520px) { .surface-card { padding: 18px; } .extended-record__fields { grid-template-columns: 1fr; } }
+
+/* Usuarios y cuenta propia. */
+.choice-group { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.choice-group legend { width: 100%; margin-bottom: 6px; }
+.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--text-primary); font-size: .875rem; }
+.choice input { width: 18px; height: 18px; accent-color: var(--accent-primary); }
+.extended-record.is-inactive { opacity: .72; }
+.account-card { max-width: 560px; }
+.account-card form { display: grid; gap: 14px; }
+.account-card .form-group { display: grid; gap: 6px; margin: 0; }
+.account-card .btn { justify-self: start; margin-top: 6px; }

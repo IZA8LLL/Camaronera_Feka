@@ -17,15 +17,13 @@ const FECHA_BASE = new Date('2026-08-01T08:00:00.000Z');
 const FECHA_NOW = new Date('2026-10-28T12:00:00.000Z');
 
 async function seedDatabase() {
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('La carga de datos de muestra está deshabilitada en producción.');
-  }
+  require('../src/config/helpers').exigirBaseDeMuestra();
   const samplePassword = process.env.SEED_USER_PASSWORD;
   if (!samplePassword || samplePassword.length < 14) {
     throw new Error('Configure SEED_USER_PASSWORD con al menos 14 caracteres para crear usuarios de muestra.');
   }
   const { connectDB } = require('../src/config/db');
-  const { encrypt } = require('../src/services/crypto.service');
+  const { cifrarCampo } = require('../src/services/crypto.service');
   console.log('Iniciando poblado integral de datos para ERP Camaronera...\n');
   await connectDB();
   const db = mongoose.connection.db;
@@ -137,11 +135,15 @@ async function seedDatabase() {
   const ROL_CONTADOR = ObjectId();
 
   // IDs para Nuevos Permisos del Sistema
-  const PERM_GRANJAS_LEER = ObjectId();
-  const PERM_COSECHAS_CREAR = ObjectId();
-  const PERM_COSECHAS_APROBAR = ObjectId();
-  const PERM_CALIDAD_CREAR = ObjectId();
-  const PERM_NOMINA_APROBAR = ObjectId();
+  // Los que ya creó el bootstrap se reutilizan: el código de permiso es único por empresa.
+  const permisosPrevios = new Map((await db.collection('permisos')
+    .find({ tenant_id: TENANT_ID }, { projection: { codigo: 1 } }).toArray()).map(p => [p.codigo, p._id]));
+  const permisoId = codigo => permisosPrevios.get(codigo) || ObjectId();
+  const PERM_GRANJAS_LEER = permisoId('granjas:leer');
+  const PERM_COSECHAS_CREAR = permisoId('cosechas:crear');
+  const PERM_COSECHAS_APROBAR = permisoId('cosechas:aprobar');
+  const PERM_CALIDAD_CREAR = permisoId('calidad:crear');
+  const PERM_NOMINA_APROBAR = permisoId('nomina:aprobar');
 
   // Contraseña encriptada con Argon2id para los nuevos usuarios
   const passwordHash = await argon2.hash(samplePassword, {
@@ -355,16 +357,16 @@ async function seedDatabase() {
   // 4. COLECCIÓN: proveedores (5 Registros)
   // Proveedores estratégicos de larvas, alimentos balanceados e insumos biológicos.
   // Cumplen con cifrado obligatorio AES-256-GCM para RUC y números de cuenta bancaria.
-  const ruc1 = encrypt('0992345678001');
-  const cta1 = encrypt('2100456789');
-  const ruc2 = encrypt('0791789456001');
-  const cta2 = encrypt('3200876543');
-  const ruc3 = encrypt('1792123456001');
-  const cta3 = encrypt('4500987612');
-  const ruc4 = encrypt('0993876543001');
-  const cta4 = encrypt('1800654321');
-  const ruc5 = encrypt('0790456123001');
-  const cta5 = encrypt('5600123478');
+  const ruc1 = '0992345678001';
+  const cta1 = '2100456789';
+  const ruc2 = '0791789456001';
+  const cta2 = '3200876543';
+  const ruc3 = '1792123456001';
+  const cta3 = '4500987612';
+  const ruc4 = '0993876543001';
+  const cta4 = '1800654321';
+  const ruc5 = '0790456123001';
+  const cta5 = '5600123478';
 
   const proveedores = [
     {
@@ -372,12 +374,8 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'PRV-LARV-01',
       nombre: 'Laboratorio de Larvas del Pacífico S.A. (Larvimar)',
-      ruc_cifrado: ruc1.data,
-      ruc_iv: ruc1.iv,
-      ruc_tag: ruc1.tag,
-      cuenta_cifrada: cta1.data,
-      cuenta_iv: cta1.iv,
-      cuenta_tag: cta1.tag,
+      ...cifrarCampo('ruc', ruc1, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
+      ...cifrarCampo('cuenta', cta1, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
       contacto: 'Ing. Roberto Solís - 0991234567 - ventas@larvimar.ec',
       activo: true,
       created_at: FECHA_BASE,
@@ -388,12 +386,8 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'PRV-BAL-02',
       nombre: 'Balcamaron Alimentos Balanceados Cía. Ltda.',
-      ruc_cifrado: ruc2.data,
-      ruc_iv: ruc2.iv,
-      ruc_tag: ruc2.tag,
-      cuenta_cifrada: cta2.data,
-      cuenta_iv: cta2.iv,
-      cuenta_tag: cta2.tag,
+      ...cifrarCampo('ruc', ruc2, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
+      ...cifrarCampo('cuenta', cta2, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
       contacto: 'Lcda. Andrea Mendoza - 0987654321 - pedidos@balcamaron.com',
       activo: true,
       created_at: FECHA_BASE,
@@ -404,12 +398,8 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'PRV-QUIM-03',
       nombre: 'AquaTech Soluciones Químicas & Equipos Acuícolas',
-      ruc_cifrado: ruc3.data,
-      ruc_iv: ruc3.iv,
-      ruc_tag: ruc3.tag,
-      cuenta_cifrada: cta3.data,
-      cuenta_iv: cta3.iv,
-      cuenta_tag: cta3.tag,
+      ...cifrarCampo('ruc', ruc3, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
+      ...cifrarCampo('cuenta', cta3, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
       contacto: 'Dr. Carlos Viteri - 0976543210 - soporte@aquatech.ec',
       activo: true,
       created_at: FECHA_BASE,
@@ -420,12 +410,8 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'PRV-PROB-04',
       nombre: 'Probióticos Marinos BioAqua Ecuador S.A.',
-      ruc_cifrado: ruc4.data,
-      ruc_iv: ruc4.iv,
-      ruc_tag: ruc4.tag,
-      cuenta_cifrada: cta4.data,
-      cuenta_iv: cta4.iv,
-      cuenta_tag: cta4.tag,
+      ...cifrarCampo('ruc', ruc4, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
+      ...cifrarCampo('cuenta', cta4, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
       contacto: 'MSc. Elena Morales - 0965432109 - contacto@bioaqua.ec',
       activo: true,
       created_at: FECHA_BASE,
@@ -436,12 +422,8 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'PRV-MIN-05',
       nombre: 'Distribuidora de Minerales & Cal Agrícola El Oro',
-      ruc_cifrado: ruc5.data,
-      ruc_iv: ruc5.iv,
-      ruc_tag: ruc5.tag,
-      cuenta_cifrada: cta5.data,
-      cuenta_iv: cta5.iv,
-      cuenta_tag: cta5.tag,
+      ...cifrarCampo('ruc', ruc5, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
+      ...cifrarCampo('cuenta', cta5, { tenantId: TENANT_ID, coleccion: 'proveedores' }),
       contacto: 'Sr. Jaime Paredes - 0954321098 - ventas@caleloro.ec',
       activo: true,
       created_at: FECHA_BASE,
@@ -1518,11 +1500,11 @@ async function seedDatabase() {
   // 18. COLECCIÓN: clientes_empacadoras (5 Registros)
   // Principales empacadoras y exportadoras ecuatorianas de camarón.
   // Cumplen con cifrado obligatorio AES-256-GCM para RUC.
-  const rucEmp1 = encrypt('0990045612001');
-  const rucEmp2 = encrypt('0991238901001');
-  const rucEmp3 = encrypt('0990345678001');
-  const rucEmp4 = encrypt('0990123499001');
-  const rucEmp5 = encrypt('0990765412001');
+  const rucEmp1 = '0990045612001';
+  const rucEmp2 = '0991238901001';
+  const rucEmp3 = '0990345678001';
+  const rucEmp4 = '0990123499001';
+  const rucEmp5 = '0990765412001';
 
   const clientes = [
     {
@@ -1530,9 +1512,7 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'CLI-EMP-01',
       nombre: 'Industrial Pesquera Santa Priscila S.A.',
-      ruc_cifrado: rucEmp1.data,
-      ruc_iv: rucEmp1.iv,
-      ruc_tag: rucEmp1.tag,
+      ...cifrarCampo('ruc', rucEmp1, { tenantId: TENANT_ID, coleccion: 'clientes_empacadoras' }),
       contacto: 'Ing. Xavier Durán - 0998877665 - compras@santapriscila.com',
       activo: true,
       created_at: FECHA_BASE,
@@ -1543,9 +1523,7 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'CLI-EMP-02',
       nombre: 'Omarsa Operadora y Empacadora del Mar S.A.',
-      ruc_cifrado: rucEmp2.data,
-      ruc_iv: rucEmp2.iv,
-      ruc_tag: rucEmp2.tag,
+      ...cifrarCampo('ruc', rucEmp2, { tenantId: TENANT_ID, coleccion: 'clientes_empacadoras' }),
       contacto: 'Lcda. Patricia Noboa - 0981122334 - recepcion@omarsa.com.ec',
       activo: true,
       created_at: FECHA_BASE,
@@ -1556,9 +1534,7 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'CLI-EMP-03',
       nombre: 'Sociedad Nacional de Galápagos SONGA C.A.',
-      ruc_cifrado: rucEmp3.data,
-      ruc_iv: rucEmp3.iv,
-      ruc_tag: rucEmp3.tag,
+      ...cifrarCampo('ruc', rucEmp3, { tenantId: TENANT_ID, coleccion: 'clientes_empacadoras' }),
       contacto: 'Ing. Fernando Arosemena - 0974455667 - ventas@songa.com',
       activo: true,
       created_at: FECHA_BASE,
@@ -1569,9 +1545,7 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'CLI-EMP-04',
       nombre: 'Promarisco S.A. - Grupo Nueva Pescanova',
-      ruc_cifrado: rucEmp4.data,
-      ruc_iv: rucEmp4.iv,
-      ruc_tag: rucEmp4.tag,
+      ...cifrarCampo('ruc', rucEmp4, { tenantId: TENANT_ID, coleccion: 'clientes_empacadoras' }),
       contacto: 'Dr. Gabriel Icaza - 0969988776 - planta@promarisco.com',
       activo: true,
       created_at: FECHA_BASE,
@@ -1582,9 +1556,7 @@ async function seedDatabase() {
       tenant_id: TENANT_ID,
       codigo: 'CLI-EMP-05',
       nombre: 'Exportadora de Alimentos EXPALSA C.A.',
-      ruc_cifrado: rucEmp5.data,
-      ruc_iv: rucEmp5.iv,
-      ruc_tag: rucEmp5.tag,
+      ...cifrarCampo('ruc', rucEmp5, { tenantId: TENANT_ID, coleccion: 'clientes_empacadoras' }),
       contacto: 'Ing. Daniela Baquerizo - 0953344556 - comercial@expalsa.com',
       activo: true,
       created_at: FECHA_BASE,
@@ -1768,11 +1740,11 @@ async function seedDatabase() {
   // 21. COLECCIÓN: nomina_empleados_campo (5 Registros)
   // Rol de pagos para biólogos, operadores de bombeo, atarrayadores y bodegueros.
   // Cumple con deducción de aporte personal IESS (9.45% en Ecuador) y cuentas cifradas.
-  const ctaEmp1 = encrypt('1200112233');
-  const ctaEmp2 = encrypt('1200223344');
-  const ctaEmp3 = encrypt('1200334455');
-  const ctaEmp4 = encrypt('1200445566');
-  const ctaEmp5 = encrypt('1200556677');
+  const ctaEmp1 = '1200112233';
+  const ctaEmp2 = '1200223344';
+  const ctaEmp3 = '1200334455';
+  const ctaEmp4 = '1200445566';
+  const ctaEmp5 = '1200556677';
 
   const nomina = [
     {
@@ -1786,9 +1758,7 @@ async function seedDatabase() {
       sueldo_bruto: Decimal('1450.00'),
       deducciones: Decimal('137.03'), // Aporte personal 9.45%
       sueldo_neto: Decimal('1312.97'),
-      cuenta_cifrada: ctaEmp1.data,
-      cuenta_iv: ctaEmp1.iv,
-      cuenta_tag: ctaEmp1.tag,
+      ...cifrarCampo('cuenta', ctaEmp1, { tenantId: TENANT_ID, coleccion: 'nomina_empleados_campo' }),
       aprobado_por: ADMIN_USER_ID,
       estado: 'pagada',
       created_at: FECHA_BASE,
@@ -1805,9 +1775,7 @@ async function seedDatabase() {
       sueldo_bruto: Decimal('650.00'),
       deducciones: Decimal('61.43'),
       sueldo_neto: Decimal('588.57'),
-      cuenta_cifrada: ctaEmp2.data,
-      cuenta_iv: ctaEmp2.iv,
-      cuenta_tag: ctaEmp2.tag,
+      ...cifrarCampo('cuenta', ctaEmp2, { tenantId: TENANT_ID, coleccion: 'nomina_empleados_campo' }),
       aprobado_por: ADMIN_USER_ID,
       estado: 'pagada',
       created_at: FECHA_BASE,
@@ -1824,9 +1792,7 @@ async function seedDatabase() {
       sueldo_bruto: Decimal('900.00'),
       deducciones: Decimal('85.05'),
       sueldo_neto: Decimal('814.95'),
-      cuenta_cifrada: ctaEmp3.data,
-      cuenta_iv: ctaEmp3.iv,
-      cuenta_tag: ctaEmp3.tag,
+      ...cifrarCampo('cuenta', ctaEmp3, { tenantId: TENANT_ID, coleccion: 'nomina_empleados_campo' }),
       aprobado_por: ADMIN_USER_ID,
       estado: 'aprobada',
       created_at: FECHA_BASE,
@@ -1843,9 +1809,7 @@ async function seedDatabase() {
       sueldo_bruto: Decimal('1100.00'),
       deducciones: Decimal('103.95'),
       sueldo_neto: Decimal('996.05'),
-      cuenta_cifrada: ctaEmp4.data,
-      cuenta_iv: ctaEmp4.iv,
-      cuenta_tag: ctaEmp4.tag,
+      ...cifrarCampo('cuenta', ctaEmp4, { tenantId: TENANT_ID, coleccion: 'nomina_empleados_campo' }),
       aprobado_por: ADMIN_USER_ID,
       estado: 'aprobada',
       created_at: FECHA_BASE,
@@ -1862,9 +1826,7 @@ async function seedDatabase() {
       sueldo_bruto: Decimal('1350.00'),
       deducciones: Decimal('127.58'),
       sueldo_neto: Decimal('1222.42'),
-      cuenta_cifrada: ctaEmp5.data,
-      cuenta_iv: ctaEmp5.iv,
-      cuenta_tag: ctaEmp5.tag,
+      ...cifrarCampo('cuenta', ctaEmp5, { tenantId: TENANT_ID, coleccion: 'nomina_empleados_campo' }),
       aprobado_por: ADMIN_USER_ID,
       estado: 'borrador',
       created_at: FECHA_BASE,
@@ -1982,11 +1944,11 @@ async function seedDatabase() {
   // 24. COLECCIÓN: usuarios (5 Nuevos Registros)
   // Usuarios operativos con contraseñas encriptadas mediante Argon2id,
   // cédulas cifradas con AES-256-GCM y asignación de alcance (granjas y piscinas).
-  const ced1 = encrypt('0704561234');
-  const ced2 = encrypt('0705672345');
-  const ced3 = encrypt('0706783456');
-  const ced4 = encrypt('0707894567');
-  const ced5 = encrypt('0708905678');
+  const ced1 = '0704561234';
+  const ced2 = '0705672345';
+  const ced3 = '0706783456';
+  const ced4 = '0707894567';
+  const ced5 = '0708905678';
 
   const usuarios = [
     {
@@ -2000,9 +1962,7 @@ async function seedDatabase() {
       granja_ids: [G1, G2, G3],
       piscina_ids: [P1, P2, P3],
       ultimo_acceso: new Date('2026-10-28T07:15:00.000Z'),
-      cedula_cifrada: ced1.data,
-      cedula_iv: ced1.iv,
-      cedula_tag: ced1.tag,
+      ...cifrarCampo('cedula', ced1, { tenantId: TENANT_ID, coleccion: 'usuarios' }),
       created_at: FECHA_BASE,
       updated_at: FECHA_NOW
     },
@@ -2017,9 +1977,7 @@ async function seedDatabase() {
       granja_ids: [G1, G2],
       piscina_ids: [P1, P2, P3],
       ultimo_acceso: new Date('2026-10-28T06:30:00.000Z'),
-      cedula_cifrada: ced2.data,
-      cedula_iv: ced2.iv,
-      cedula_tag: ced2.tag,
+      ...cifrarCampo('cedula', ced2, { tenantId: TENANT_ID, coleccion: 'usuarios' }),
       created_at: FECHA_BASE,
       updated_at: FECHA_NOW
     },
@@ -2034,9 +1992,7 @@ async function seedDatabase() {
       granja_ids: [G1, G2, G3, G4],
       piscina_ids: [],
       ultimo_acceso: new Date('2026-10-28T08:00:00.000Z'),
-      cedula_cifrada: ced3.data,
-      cedula_iv: ced3.iv,
-      cedula_tag: ced3.tag,
+      ...cifrarCampo('cedula', ced3, { tenantId: TENANT_ID, coleccion: 'usuarios' }),
       created_at: FECHA_BASE,
       updated_at: FECHA_NOW
     },
@@ -2051,9 +2007,7 @@ async function seedDatabase() {
       granja_ids: [G1, G2, G3, G4, G5],
       piscina_ids: [P1, P2, P3, P4, P5],
       ultimo_acceso: new Date('2026-10-28T09:10:00.000Z'),
-      cedula_cifrada: ced4.data,
-      cedula_iv: ced4.iv,
-      cedula_tag: ced4.tag,
+      ...cifrarCampo('cedula', ced4, { tenantId: TENANT_ID, coleccion: 'usuarios' }),
       created_at: FECHA_BASE,
       updated_at: FECHA_NOW
     },
@@ -2068,9 +2022,7 @@ async function seedDatabase() {
       granja_ids: [G1, G2, G3, G4, G5],
       piscina_ids: [],
       ultimo_acceso: new Date('2026-10-28T08:45:00.000Z'),
-      cedula_cifrada: ced5.data,
-      cedula_iv: ced5.iv,
-      cedula_tag: ced5.tag,
+      ...cifrarCampo('cedula', ced5, { tenantId: TENANT_ID, coleccion: 'usuarios' }),
       created_at: FECHA_BASE,
       updated_at: FECHA_NOW
     }
@@ -2246,7 +2198,7 @@ async function seedDatabase() {
     { name: 'facturas_venta', docs: facturas },
     { name: 'cuentas_por_pagar_cobrar', docs: cuentas },
     { name: 'nomina_empleados_campo', docs: nomina },
-    { name: 'permisos', docs: permisos },
+    { name: 'permisos', docs: permisos.filter(p => !permisosPrevios.has(p.codigo)) },
     { name: 'roles', docs: roles },
     { name: 'usuarios', docs: usuarios },
     { name: 'sesiones_activas', docs: sesiones },
@@ -2256,6 +2208,7 @@ async function seedDatabase() {
   console.log('Insertando 5 registros con sus relaciones en las 26 colecciones...');
 
   for (const col of colecciones) {
+    if (!col.docs.length) continue;
     try {
       const res = await db.collection(col.name).insertMany(col.docs, { ordered: true });
       console.log(`   [${col.name}] Insertados ${res.insertedCount} registros exitosamente.`);

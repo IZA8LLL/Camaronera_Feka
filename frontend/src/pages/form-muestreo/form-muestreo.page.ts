@@ -1,20 +1,8 @@
-import {
-  crearMuestreo,
-  crearCiclo,
-  fetchGranjas,
-  fetchSiguienteCiclo,
-  type GranjaRow
-} from '../../services/operacion.service';
-import { fetchPiscinas } from '../../services/piscina.service';
-import { formatPiscinaNombre } from '../../core/ciclo-rule';
-import type { PiscinaRow } from '../../core/models/index';
+import { crearMuestreo } from '../../services/operacion.service';
 import { showToast } from '../../core/toast';
-import { escapeHtml, formIntro, replaceOptions } from '../../shared/ui';
-
-function getParam(key: string): string {
-  const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
-  return escapeHtml(params.get(key) || '');
-}
+import { escapeHtml, formIntro } from '../../shared/ui';
+import { alEnviar, bindBackButtons, goBack, RetryKey, valor } from '../../shared/form-helpers';
+import { iniciarSeleccionCiclo } from '../../shared/seleccion-ciclo';
 
 export function renderFormMuestreo(): string {
   const codigo = new URLSearchParams(window.location.hash.split('?')[1] || '').get('codigo');
@@ -23,16 +11,14 @@ export function renderFormMuestreo(): string {
   return `
     <div class="page-header">
       <div>
-        <p class="eyebrow">Trabajo de campo / Muestreo</p>
         <h1 class="page-header__title" id="m-title">Muestreo biométrico${titleExtra}</h1>
-        <p class="page-header__subtitle">Registro de peso, talla y biomasa estimada</p>
       </div>
-      <button class="btn btn--ghost btn--sm" data-back onclick="history.back()">← Volver</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-back>← Volver</button>
     </div>
 
     <div class="card form-card">
       <form id="muestreo-form">
-        ${formIntro('01', 'Ubicación del registro', 'Seleccione la granja, piscina y ciclo correspondiente.')}
+        ${formIntro('Piscina y ciclo')}
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="m-granja">Granja *</label>
@@ -63,7 +49,7 @@ export function renderFormMuestreo(): string {
           </div>
         </div>
 
-        ${formIntro('02', 'Datos de la muestra', 'Registra peso, talla y cantidad de individuos observados.')}
+        ${formIntro('Muestra')}
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="m-peso">Peso promedio (g) *</label>
@@ -106,207 +92,24 @@ export function renderFormMuestreo(): string {
 }
 
 export async function initFormMuestreo() {
-  const fechaInput = document.getElementById('m-fecha') as HTMLInputElement;
-  fechaInput.value = new Date().toISOString().slice(0, 16);
+  bindBackButtons();
+  const retry = new RetryKey();
+  const seleccion = await iniciarSeleccionCiclo({ prefijo: 'm', titulo: 'Muestreo biométrico' });
 
-  const selectGranja = document.getElementById('m-granja') as HTMLSelectElement;
-  const selectPiscina = document.getElementById('m-piscina') as HTMLSelectElement;
-  const selectCiclo = document.getElementById('m-ciclo') as HTMLSelectElement;
-  const crearCicloButton = document.getElementById('m-crear-ciclo') as HTMLButtonElement;
-  const hintCiclo = document.getElementById('m-ciclo-hint')!;
-  const titleElem = document.getElementById('m-title')!;
   const form = document.getElementById('muestreo-form') as HTMLFormElement;
-
-  let granjas: GranjaRow[] = [];
-  let piscinas: PiscinaRow[] = [];
-
-  function rellenarPiscinas(granjaFiltro?: string, piscinaASeleccionar?: string) {
-    const lista = (granjaFiltro && granjaFiltro !== 'all')
-      ? piscinas.filter(p => p.granja_id === granjaFiltro)
-      : piscinas;
-
-    if (lista.length === 0) {
-      selectPiscina.innerHTML = '<option value="" disabled>No hay piscinas para esta granja</option>';
-      return;
-    }
-
-    replaceOptions(selectPiscina, lista.map(p => ({
-      value: p.id, label: formatPiscinaNombre(p.codigo, p.granja_nombre)
-    })));
-
-    if (piscinaASeleccionar && lista.some(p => p.id === piscinaASeleccionar)) {
-      selectPiscina.value = piscinaASeleccionar;
-    } else {
-      selectPiscina.selectedIndex = 0;
-    }
-  }
-
-  async function actualizarCiclo() {
-    const poolId = selectPiscina.value;
-    const pool = piscinas.find(p => p.id === poolId);
-    if (!pool) return;
-
-    // Asegurar que selectGranja tenga la granja real de la piscina seleccionada
-    const granjaReal = pool.granja_id;
-    if (selectGranja.value !== granjaReal) {
-      selectGranja.value = granjaReal;
-    }
-
-    const fechaVal = fechaInput.value;
-
-    try {
-      const res = await fetchSiguienteCiclo({
-        piscina_id: pool.id,
-        granja_id: granjaReal,
-        fecha: fechaVal
-      });
-
-      const activeCycles = (res.ciclos_existentes || []).filter(c =>
-        c.estado === 'activo' && c.piscina_id === pool.id && c.granja_id === granjaReal);
-      const preferred = activeCycles.find(c => c.id === getParam('ciclo'))?.id || activeCycles[0]?.id;
-      replaceOptions(selectCiclo, activeCycles.length
-        ? activeCycles.map(c => ({ value: c.id, label: c.codigo }))
-        : [{ value: '', label: 'No hay ciclo activo' }]);
-      selectCiclo.value = preferred || '';
-      crearCicloButton.hidden = activeCycles.length > 0;
-      hintCiclo.textContent = `Registrados en ${res?.year ?? new Date().getFullYear()}: ${res?.total_registrados ?? 0} → Siguiente en secuencia: ${res?.siguiente_codigo ?? ''}`;
-      titleElem.textContent = `Muestreo biométrico — ${formatPiscinaNombre(pool.codigo)}`;
-    } catch {
-      selectCiclo.innerHTML = '<option value="" selected>No se pudo consultar el ciclo</option>';
-      crearCicloButton.hidden = true;
-      hintCiclo.textContent = 'No se pudo verificar el ciclo activo';
-    }
-  }
-
-  try {
-    const [granjasData, piscinasData] = await Promise.all([
-      fetchGranjas().catch(() => [] as GranjaRow[]),
-      fetchPiscinas()
-    ]);
-
-    granjas = Array.isArray(granjasData) ? granjasData : [];
-    piscinas = Array.isArray(piscinasData) ? piscinasData : [];
-
-    if (piscinas.length === 0) {
-      selectPiscina.innerHTML = '<option value="" disabled>No hay piscinas disponibles</option>';
-      return;
-    }
-
-    // Poblar Granjas: opción "Todas" + lista de granjas
-    const granjasOptions = [{ value: 'all', label: 'Todas las Granjas' }];
-    if (granjas.length > 0) {
-      granjasOptions.push(...granjas.map(g => ({ value: g.id, label: `${g.nombre} (${g.codigo})` })));
-    } else {
-      const uniqueGranjas = Array.from(new Set(piscinas.map(p => p.granja_id)));
-      granjasOptions.push(...uniqueGranjas.map(gid => {
-        const pool = piscinas.find(p => p.granja_id === gid);
-        return { value: gid, label: pool?.granja_nombre || `Granja ${gid.slice(-4)}` };
-      }));
-    }
-    replaceOptions(selectGranja, granjasOptions);
-
-    // Pre-selección por URL params
-    const paramPiscina = getParam('piscina');
-    const paramGranja = getParam('granja');
-    const paramCodigo = getParam('codigo');
-
-    let poolPreseleccionada: PiscinaRow | undefined;
-    if (paramPiscina || paramCodigo) {
-      poolPreseleccionada = piscinas.find(p => p.id === paramPiscina || p.codigo === paramCodigo);
-    }
-
-    if (poolPreseleccionada) {
-      selectGranja.value = poolPreseleccionada.granja_id;
-      rellenarPiscinas(poolPreseleccionada.granja_id, poolPreseleccionada.id);
-    } else if (paramGranja && granjas.some(g => g.id === paramGranja)) {
-      selectGranja.value = paramGranja;
-      rellenarPiscinas(paramGranja);
-    } else {
-      selectGranja.value = 'all';
-      rellenarPiscinas('all');
-    }
-
-    await actualizarCiclo();
-  } catch {
-    selectGranja.innerHTML = '<option value="" disabled>Error al cargar granjas</option>';
-    selectPiscina.innerHTML = '<option value="" disabled>Error al cargar piscinas</option>';
-    showToast('Error al cargar datos operativos', 'error');
-  }
-
-  // Eventos reactivos
-  selectGranja.addEventListener('change', async () => {
-    rellenarPiscinas(selectGranja.value);
-    await actualizarCiclo();
-  });
-
-  selectPiscina.addEventListener('change', async () => {
-    const p = piscinas.find(x => x.id === selectPiscina.value);
-    if (p && selectGranja.value !== p.granja_id && selectGranja.value !== 'all') {
-      selectGranja.value = p.granja_id;
-    }
-    await actualizarCiclo();
-  });
-
-  fechaInput.addEventListener('change', actualizarCiclo);
-  fechaInput.addEventListener('input', actualizarCiclo);
-  crearCicloButton.addEventListener('click', async () => {
-    const pool = piscinas.find(p => p.id === selectPiscina.value);
-    if (!pool || !fechaInput.value) return;
-    crearCicloButton.disabled = true;
-    try {
-      await crearCiclo({ granja_id: pool.granja_id, piscina_id: pool.id, fecha_inicio: new Date(fechaInput.value).toISOString() });
-      await actualizarCiclo();
-      showToast('Ciclo activo creado', 'success');
-    } catch (error: unknown) {
-      showToast(error && typeof error === 'object' && 'error' in error ? String(error.error) : 'No se pudo crear el ciclo', 'error');
-    } finally {
-      crearCicloButton.disabled = false;
-    }
-  });
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById('m-submit') as HTMLButtonElement;
-    const btnText = document.getElementById('m-btn-text')!;
-    const spinner = document.getElementById('m-spinner')!;
-
-    const selectedPool = piscinas.find(p => p.id === selectPiscina.value);
-    const granjaIdFinal = selectedPool ? selectedPool.granja_id : selectGranja.value;
-
-    if (!granjaIdFinal || granjaIdFinal === 'all' || !selectPiscina.value || !selectCiclo.value) {
-      showToast('Por favor seleccione Granja, Piscina y Ciclo', 'warning');
-      return;
-    }
-
-    btn.disabled = true;
-    btnText.style.display = 'none';
-    spinner.style.display = 'block';
-
-    try {
-      const fecha = new Date(fechaInput.value);
-
-      await crearMuestreo({
-        granja_id: granjaIdFinal.trim(),
-        piscina_id: selectPiscina.value.trim(),
-        ciclo_id: selectCiclo.value.trim(),
-        fecha: fecha.toISOString(),
-        peso_promedio_g: parseFloat((document.getElementById('m-peso') as HTMLInputElement).value),
-        talla_promedio_cm: parseFloat((document.getElementById('m-talla') as HTMLInputElement).value),
-        muestra_individuos: parseInt((document.getElementById('m-individuos') as HTMLInputElement).value),
-        biomasa_estimada_kg: parseFloat((document.getElementById('m-biomasa') as HTMLInputElement).value),
-        observacion: (document.getElementById('m-obs') as HTMLTextAreaElement).value.trim() || undefined
-      });
-
-      showToast('Muestreo registrado exitosamente', 'success');
-      setTimeout(() => history.back(), 1000);
-    } catch (err: unknown) {
-      const msg = (err && typeof err === 'object' && 'error' in err)
-        ? (err as { error: string }).error : 'Error al registrar muestreo';
-      showToast(msg, 'error');
-    } finally {
-      btn.disabled = false;
-      btnText.style.display = 'inline';
-      spinner.style.display = 'none';
-    }
+  alEnviar(form, 'm', 'Error al registrar muestreo', async () => {
+    const destino = seleccion.destino();
+    if (!destino) { showToast('Seleccione granja, piscina y ciclo', 'warning'); return; }
+    const payload = {
+      ...destino,
+      peso_promedio_g: parseFloat(valor('m-peso')),
+      talla_promedio_cm: parseFloat(valor('m-talla')),
+      muestra_individuos: parseInt(valor('m-individuos')),
+      biomasa_estimada_kg: parseFloat(valor('m-biomasa')),
+      observacion: valor('m-obs').trim() || undefined
+    };
+    await crearMuestreo(payload, retry.for(payload));
+    showToast('Muestreo registrado', 'success');
+    setTimeout(() => { if (form.isConnected) goBack(); }, 1000);
   });
 }

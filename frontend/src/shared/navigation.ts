@@ -1,10 +1,12 @@
 import type { IconName } from './ui';
 
 interface NavigationItem { path: string; label: string; icon: IconName }
+import { modules } from '../core/extended-modules';
 export const sections: { label: string; items: NavigationItem[] }[] = [
   { label: 'Vista general', items: [
     { path: '/dashboard', label: 'Resumen operativo', icon: 'overview' },
-    { path: '/piscinas', label: 'Piscinas y estanques', icon: 'pools' }
+    { path: '/piscinas', label: 'Piscinas y estanques', icon: 'pools' },
+    { path: '/mapa', label: 'Mapa de piscinas', icon: 'map' }
   ] },
   { label: 'Trabajo de campo', items: [
     { path: '/form-muestreo', label: 'Muestreo biométrico', icon: 'sample' },
@@ -13,6 +15,16 @@ export const sections: { label: string; items: NavigationItem[] }[] = [
   ] },
   { label: 'Abastecimiento', items: [
     { path: '/compras', label: 'Compras y proveedores', icon: 'purchases' }
+  ] },
+  { label: 'Producción ampliada', items: modules.slice(0, 5).map(module => ({
+    path: `/${module.key}`, label: module.title, icon: 'pools' as IconName
+  })) },
+  { label: 'Comercial y personal', items: modules.slice(5).map(module => ({
+    path: `/${module.key}`, label: module.title, icon: 'purchases' as IconName
+  })) },
+  { label: 'Administración', items: [
+    { path: '/usuarios', label: 'Usuarios y accesos', icon: 'users' },
+    { path: '/cuenta', label: 'Mi cuenta', icon: 'key' }
   ] }
 ];
 /** Panel móvil con cierre por Escape, control del foco y limpieza al navegar. */

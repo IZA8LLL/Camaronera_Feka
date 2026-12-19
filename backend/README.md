@@ -79,7 +79,8 @@ npm start
 ---
 
 ## Estado del servicio
-- `GET /health`: Estado del servicio y tiempo de actividad.
+- `GET /health`: el proceso está vivo (no consulta la base).
+- `GET /health/ready`: 200 si la base contesta, 503 si no. Es el control para el balanceador.
 
 ## Verificación
 

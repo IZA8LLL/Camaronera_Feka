@@ -1,22 +1,8 @@
-import {
-  crearAlimentacion,
-  crearCiclo,
-  fetchGranjas,
-  fetchLotes,
-  fetchSiguienteCiclo,
-  type GranjaRow,
-  type LoteRow
-} from '../../services/operacion.service';
-import { fetchPiscinas } from '../../services/piscina.service';
-import { formatPiscinaNombre } from '../../core/ciclo-rule';
-import type { PiscinaRow } from '../../core/models/index';
+import { crearAlimentacion, fetchLotes, type LoteRow } from '../../services/operacion.service';
 import { showToast } from '../../core/toast';
 import { escapeHtml, formIntro, replaceOptions } from '../../shared/ui';
-
-function getParam(key: string): string {
-  const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
-  return escapeHtml(params.get(key) || '');
-}
+import { alEnviar, bindBackButtons, goBack, RetryKey, valor } from '../../shared/form-helpers';
+import { iniciarSeleccionCiclo } from '../../shared/seleccion-ciclo';
 
 export function renderFormAlimentacion(): string {
   const codigo = new URLSearchParams(window.location.hash.split('?')[1] || '').get('codigo');
@@ -25,16 +11,14 @@ export function renderFormAlimentacion(): string {
   return `
     <div class="page-header">
       <div>
-        <p class="eyebrow">Trabajo de campo / Alimentación</p>
         <h1 class="page-header__title" id="al-title">Alimentación${titleExtra}</h1>
-        <p class="page-header__subtitle">Consumo diario de alimento con descuento transaccional de inventario</p>
       </div>
-      <button class="btn btn--ghost btn--sm" data-back onclick="history.back()">← Volver</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-back>← Volver</button>
     </div>
 
     <div class="card form-card">
       <form id="alimentacion-form">
-        ${formIntro('01', 'Origen y destino', 'Identifica la piscina, el ciclo y el lote de alimento utilizado.')}
+        ${formIntro('Piscina, ciclo y lote')}
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="al-granja">Granja *</label>
@@ -64,11 +48,11 @@ export function renderFormAlimentacion(): string {
             <select class="form-input" id="al-lote" required>
               <option value="" disabled selected>Cargando lotes disponibles…</option>
             </select>
-            <span class="form-hint" id="al-lote-hint">Se descontará del inventario en Kardex</span>
+            <span class="form-hint" id="al-lote-hint">Al guardar se descuenta de este lote</span>
           </div>
         </div>
 
-        ${formIntro('02', 'Detalle del consumo', 'Indica la cantidad suministrada y los datos de seguimiento disponibles.')}
+        ${formIntro('Consumo')}
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="al-fecha">Fecha y hora *</label>
@@ -97,10 +81,6 @@ export function renderFormAlimentacion(): string {
           <textarea class="form-input" id="al-obs" maxlength="1000" rows="3" placeholder="Notas de la alimentación…"></textarea>
         </div>
 
-        <div class="form-note">
-          Al guardar, se descuenta el alimento del lote seleccionado y se registra la salida en el Kardex.
-        </div>
-
         <div class="form-actions">
           <button type="button" class="btn btn--secondary" data-back>Cancelar</button>
           <button type="submit" class="btn btn--primary" id="al-submit">
@@ -114,61 +94,30 @@ export function renderFormAlimentacion(): string {
 }
 
 export async function initFormAlimentacion() {
-  const fechaInput = document.getElementById('al-fecha') as HTMLInputElement;
-  fechaInput.value = new Date().toISOString().slice(0, 16);
-
-  const selectGranja = document.getElementById('al-granja') as HTMLSelectElement;
-  const selectPiscina = document.getElementById('al-piscina') as HTMLSelectElement;
-  const selectCiclo = document.getElementById('al-ciclo') as HTMLSelectElement;
-  const crearCicloButton = document.getElementById('al-crear-ciclo') as HTMLButtonElement;
-  const hintCiclo = document.getElementById('al-ciclo-hint')!;
+  bindBackButtons();
+  const retry = new RetryKey();
   const selectLote = document.getElementById('al-lote') as HTMLSelectElement;
   const hintLote = document.getElementById('al-lote-hint')!;
-  const titleElem = document.getElementById('al-title')!;
-  const form = document.getElementById('alimentacion-form') as HTMLFormElement;
-
-  let granjas: GranjaRow[] = [];
-  let piscinas: PiscinaRow[] = [];
   let lotes: LoteRow[] = [];
-
-  function rellenarPiscinas(granjaFiltro?: string, piscinaASeleccionar?: string) {
-    const lista = (granjaFiltro && granjaFiltro !== 'all')
-      ? piscinas.filter(p => p.granja_id === granjaFiltro)
-      : piscinas;
-
-    if (lista.length === 0) {
-      selectPiscina.innerHTML = '<option value="" disabled>No hay piscinas para esta granja</option>';
-      return;
-    }
-
-    replaceOptions(selectPiscina, lista.map(p => ({
-      value: p.id, label: formatPiscinaNombre(p.codigo, p.granja_nombre)
-    })));
-
-    if (piscinaASeleccionar && lista.some(p => p.id === piscinaASeleccionar)) {
-      selectPiscina.value = piscinaASeleccionar;
-    } else {
-      selectPiscina.selectedIndex = 0;
-    }
-
-    filtrarLotesPorGranja(granjaFiltro);
-  }
 
   function filtrarLotesPorGranja(granjaId?: string) {
     if (!Array.isArray(lotes) || lotes.length === 0) {
-      selectLote.innerHTML = '<option value="" disabled>No hay lotes con stock disponible</option>';
+      selectLote.innerHTML = '<option value="" disabled>No hay lotes de alimento vigentes con saldo</option>';
       return;
     }
 
-    const lotesFiltrados = (granjaId && granjaId !== 'all')
-      ? lotes.filter(l => l.granja_id === granjaId)
-      : lotes;
-
-    const opciones = lotesFiltrados.length > 0 ? lotesFiltrados : lotes;
+    // Un lote de otra granja sería rechazado por el servidor: no se ofrece.
+    const opciones = (granjaId && granjaId !== 'all') ? lotes.filter(l => l.granja_id === granjaId) : lotes;
+    if (opciones.length === 0) {
+      replaceOptions(selectLote, [{ value: '', label: 'Esta granja no tiene lotes de alimento vigentes', disabled: true }]);
+      hintLote.textContent = 'Reciba una orden de compra para abastecer la bodega';
+      return;
+    }
 
     replaceOptions(selectLote, opciones.map(l => ({
       value: l.id || l._id,
-      label: `${l.codigo_lote} (Saldo: ${l.cantidad_actual} kg)`
+      label: [l.codigo_lote, l.producto, `saldo ${l.cantidad_actual} kg`,
+        l.vence_at ? `vence ${new Date(l.vence_at).toLocaleDateString('es-EC')}` : ''].filter(Boolean).join(' · ')
     })));
 
     const seleccionado = opciones.find(l => (l.id || l._id) === selectLote.value) || opciones[0];
@@ -177,187 +126,37 @@ export async function initFormAlimentacion() {
     }
   }
 
-  async function actualizarCiclo() {
-    const poolId = selectPiscina.value;
-    const pool = piscinas.find(p => p.id === poolId);
-    if (!pool) return;
-
-    const granjaReal = pool.granja_id;
-    if (selectGranja.value !== granjaReal) {
-      selectGranja.value = granjaReal;
-    }
-
-    const fechaVal = fechaInput.value;
-
-    try {
-      const res = await fetchSiguienteCiclo({
-        piscina_id: pool.id,
-        granja_id: granjaReal,
-        fecha: fechaVal
-      });
-
-      const activeCycles = (res.ciclos_existentes || []).filter(c =>
-        c.estado === 'activo' && c.piscina_id === pool.id && c.granja_id === granjaReal);
-      const preferred = activeCycles.find(c => c.id === getParam('ciclo'))?.id || activeCycles[0]?.id;
-      replaceOptions(selectCiclo, activeCycles.length
-        ? activeCycles.map(c => ({ value: c.id, label: c.codigo }))
-        : [{ value: '', label: 'No hay ciclo activo' }]);
-      selectCiclo.value = preferred || '';
-      crearCicloButton.hidden = activeCycles.length > 0;
-      hintCiclo.textContent = `Registrados en ${res?.year ?? new Date().getFullYear()}: ${res?.total_registrados ?? 0} → Siguiente en secuencia: ${res?.siguiente_codigo ?? ''}`;
-      titleElem.textContent = `Alimentación — ${formatPiscinaNombre(pool.codigo)}`;
-    } catch {
-      selectCiclo.innerHTML = '<option value="" selected>No se pudo consultar el ciclo</option>';
-      crearCicloButton.hidden = true;
-      hintCiclo.textContent = 'No se pudo verificar el ciclo activo';
-    }
-  }
-
-  try {
-    const [granjasData, poolsData, lotesData] = await Promise.all([
-      fetchGranjas().catch(() => [] as GranjaRow[]),
-      fetchPiscinas(),
-      fetchLotes().catch(() => [] as LoteRow[])
-    ]);
-
-    granjas = Array.isArray(granjasData) ? granjasData : [];
-    piscinas = Array.isArray(poolsData) ? poolsData : [];
-    lotes = Array.isArray(lotesData) ? lotesData : [];
-
-    if (piscinas.length === 0) {
-      selectPiscina.innerHTML = '<option value="" disabled>No hay piscinas disponibles</option>';
-      return;
-    }
-
-    // Poblar Granjas
-    const granjasOptions = [{ value: 'all', label: 'Todas las Granjas' }];
-    if (granjas.length > 0) {
-      granjasOptions.push(...granjas.map(g => ({ value: g.id, label: `${g.nombre} (${g.codigo})` })));
-    } else {
-      const uniqueGranjas = Array.from(new Set(piscinas.map(p => p.granja_id)));
-      granjasOptions.push(...uniqueGranjas.map(gid => {
-        const pool = piscinas.find(p => p.granja_id === gid);
-        return { value: gid, label: pool?.granja_nombre || `Granja ${gid.slice(-4)}` };
-      }));
-    }
-    replaceOptions(selectGranja, granjasOptions);
-
-    if (lotes.length === 0) {
-      selectLote.innerHTML = '<option value="" disabled>No hay lotes con stock disponible</option>';
-    }
-
-    // Pre-selección según URL params
-    const paramPiscina = getParam('piscina');
-    const paramGranja = getParam('granja');
-    const paramCodigo = getParam('codigo');
-
-    let poolPreseleccionada: PiscinaRow | undefined;
-    if (paramPiscina || paramCodigo) {
-      poolPreseleccionada = piscinas.find(p => p.id === paramPiscina || p.codigo === paramCodigo);
-    }
-
-    if (poolPreseleccionada) {
-      selectGranja.value = poolPreseleccionada.granja_id;
-      rellenarPiscinas(poolPreseleccionada.granja_id, poolPreseleccionada.id);
-    } else if (paramGranja && granjas.some(g => g.id === paramGranja)) {
-      selectGranja.value = paramGranja;
-      rellenarPiscinas(paramGranja);
-    } else {
-      selectGranja.value = 'all';
-      rellenarPiscinas('all');
-    }
-
-    await actualizarCiclo();
-  } catch {
-    selectGranja.innerHTML = '<option value="" disabled>Error al cargar datos</option>';
-    selectPiscina.innerHTML = '<option value="" disabled>Error al cargar datos</option>';
-    showToast('Error al cargar piscinas e inventario', 'error');
-  }
-
-  // Eventos reactivos
-  selectGranja.addEventListener('change', async () => {
-    rellenarPiscinas(selectGranja.value);
-    await actualizarCiclo();
-  });
-
-  selectPiscina.addEventListener('change', async () => {
-    const p = piscinas.find(x => x.id === selectPiscina.value);
-    if (p && selectGranja.value !== p.granja_id && selectGranja.value !== 'all') {
-      selectGranja.value = p.granja_id;
-      filtrarLotesPorGranja(p.granja_id);
-    }
-    await actualizarCiclo();
-  });
-
-  fechaInput.addEventListener('change', actualizarCiclo);
-  fechaInput.addEventListener('input', actualizarCiclo);
-  crearCicloButton.addEventListener('click', async () => {
-    const pool = piscinas.find(p => p.id === selectPiscina.value);
-    if (!pool || !fechaInput.value) return;
-    crearCicloButton.disabled = true;
-    try {
-      await crearCiclo({ granja_id: pool.granja_id, piscina_id: pool.id, fecha_inicio: new Date(fechaInput.value).toISOString() });
-      await actualizarCiclo();
-      showToast('Ciclo activo creado', 'success');
-    } catch (error: unknown) {
-      showToast(error && typeof error === 'object' && 'error' in error ? String(error.error) : 'No se pudo crear el ciclo', 'error');
-    } finally {
-      crearCicloButton.disabled = false;
-    }
+  const seleccion = await iniciarSeleccionCiclo({
+    prefijo: 'al',
+    titulo: 'Alimentación',
+    errorCarga: 'Error al cargar piscinas e inventario',
+    cargar: async () => {
+      const datos = await fetchLotes().catch(() => [] as LoteRow[]);
+      lotes = Array.isArray(datos) ? datos : [];
+    },
+    alCambiarGranja: filtrarLotesPorGranja
   });
 
   selectLote.addEventListener('change', () => {
     const loteSel = lotes.find(l => l.id === selectLote.value);
-    if (loteSel) {
-      hintLote.textContent = `Stock disponible: ${loteSel.cantidad_actual} kg en bodega`;
-    }
+    if (loteSel) hintLote.textContent = `Stock disponible: ${loteSel.cantidad_actual} kg en bodega`;
   });
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById('al-submit') as HTMLButtonElement;
-    const btnText = document.getElementById('al-btn-text')!;
-    const spinner = document.getElementById('al-spinner')!;
-
-    const selectedPool = piscinas.find(p => p.id === selectPiscina.value);
-    const granjaIdFinal = selectedPool ? selectedPool.granja_id : selectGranja.value;
-
-    if (!granjaIdFinal || granjaIdFinal === 'all' || !selectPiscina.value || !selectCiclo.value || !selectLote.value) {
-      showToast('Por favor complete la selección de Granja, Piscina, Ciclo y Lote', 'warning');
-      return;
-    }
-
-    btn.disabled = true;
-    btnText.style.display = 'none';
-    spinner.style.display = 'block';
-
-    try {
-      const fecha = new Date(fechaInput.value);
-      const fca = (document.getElementById('al-fca') as HTMLInputElement).value;
-      const biomasa = (document.getElementById('al-biomasa') as HTMLInputElement).value;
-
-      await crearAlimentacion({
-        granja_id: granjaIdFinal.trim(),
-        piscina_id: selectPiscina.value.trim(),
-        ciclo_id: selectCiclo.value.trim(),
-        lote_id: selectLote.value.trim(),
-        fecha: fecha.toISOString(),
-        cantidad_kg: parseFloat((document.getElementById('al-cantidad') as HTMLInputElement).value),
-        fca: fca ? parseFloat(fca) : undefined,
-        biomasa_kg: biomasa ? parseFloat(biomasa) : undefined,
-        observacion: (document.getElementById('al-obs') as HTMLTextAreaElement).value.trim() || undefined
-      });
-
-      showToast('Alimentación registrada e inventario actualizado', 'success');
-      setTimeout(() => history.back(), 1000);
-    } catch (err: unknown) {
-      const msg = (err && typeof err === 'object' && 'error' in err)
-        ? (err as { error: string }).error : 'Error al registrar alimentación';
-      showToast(msg, 'error');
-    } finally {
-      btn.disabled = false;
-      btnText.style.display = 'inline';
-      spinner.style.display = 'none';
-    }
+  const form = document.getElementById('alimentacion-form') as HTMLFormElement;
+  alEnviar(form, 'al', 'Error al registrar alimentación', async () => {
+    const destino = seleccion.destino();
+    if (!destino || !selectLote.value) { showToast('Seleccione granja, piscina, ciclo y lote', 'warning'); return; }
+    const fca = valor('al-fca'), biomasa = valor('al-biomasa');
+    const payload = {
+      ...destino,
+      lote_id: selectLote.value.trim(),
+      cantidad_kg: parseFloat(valor('al-cantidad')),
+      fca: fca ? parseFloat(fca) : undefined,
+      biomasa_kg: biomasa ? parseFloat(biomasa) : undefined,
+      observacion: valor('al-obs').trim() || undefined
+    };
+    await crearAlimentacion(payload, retry.for(payload));
+    showToast('Alimentación registrada e inventario actualizado', 'success');
+    setTimeout(() => { if (form.isConnected) goBack(); }, 1000);
   });
 }

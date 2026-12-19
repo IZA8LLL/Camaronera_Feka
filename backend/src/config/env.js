@@ -7,6 +7,14 @@ const path = require('node:path');
 
 const isDev = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
 
+/* SEC-02: new URL() no acepta varios hosts (mongodb://a:27017,b:27017/...), que es la forma de
+   conectarse sin depender de registros SRV. Este análisis sí, y no valida más de lo que se usa. */
+function analizarUriMongo(uri) {
+  const m = /^(mongodb(?:\+srv)?):\/\/(?:[^@/]*@)?([^/?]+)(?:\/([^?]*))?(?:\?(.*))?$/.exec(uri);
+  if (!m) return null;
+  return { protocolo: m[1], hosts: m[2].split(','), base: decodeURIComponent(m[3] || ''), parametros: new URLSearchParams(m[4] || '') };
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -15,11 +23,17 @@ const envSchema = z.object({
   MONGO_TLS_CERT_KEY_FILE: z.string().optional(),
   JWT_SECRET: z.string().min(32),
   ENCRYPTION_KEY_BASE64: z.string().min(43),
+  // SEC-07: claves anteriores, solo para leer lo cifrado antes de un cambio de clave (base64, separadas por comas).
+  ENCRYPTION_KEYS_ANTERIORES: z.string().optional(),
   TURNSTILE_SECRET: z.string().min(10).optional(),
   TURNSTILE_SITE_KEY: z.string().min(10).optional(),
   TURNSTILE_HOSTNAME: z.string().min(3).optional(),
   APP_ORIGIN: z.string().url(),
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(0),
+  // SEC-12: contadores de límites en MongoDB (compartidos entre instancias). Por omisión, solo en producción.
+  LIMITES_COMPARTIDOS: z.enum(['si', 'no']).optional(),
+  // Peticiones por minuto desde una misma IP. Una oficina tras un NAT comparte este cupo.
+  LIMITE_IP_POR_MINUTO: z.coerce.number().int().min(10).max(100000).default(600),
   PRIVATE_UPLOAD_DIR: z.string().min(2).default('../uploads'),
   BOOTSTRAP_EMAIL: z.string().email().optional(),
   BOOTSTRAP_PASSWORD: z.string().min(14).optional()
@@ -44,13 +58,12 @@ if (env.NODE_ENV === 'production') {
   if (!env.MONGO_URI.includes('tls=true')) {
     throw new Error('MONGO_URI debe incluir tls=true en producción');
   }
-  const mongoUrl = new URL(env.MONGO_URI);
-  if (!['mongodb:', 'mongodb+srv:'].includes(mongoUrl.protocol) ||
-      mongoUrl.pathname !== '/by_fekas_corp_db') {
+  const mongoUrl = analizarUriMongo(env.MONGO_URI);
+  if (!mongoUrl || mongoUrl.base !== 'by_fekas_corp_db') {
     throw new Error('URI MongoDB debe apuntar a by_fekas_corp_db');
   }
   if (['tlsInsecure', 'tlsAllowInvalidCertificates', 'tlsAllowInvalidHostnames']
-      .some(k => mongoUrl.searchParams.get(k) === 'true')) {
+      .some(k => mongoUrl.parametros.get(k) === 'true')) {
     throw new Error('URI MongoDB no debe permitir TLS inseguro');
   }
   if (new URL(env.APP_ORIGIN).protocol !== 'https:') {
@@ -73,4 +86,11 @@ if (privateUploadDir === __dirname || privateUploadDir.startsWith(__dirname + pa
   throw new Error('PRIVATE_UPLOAD_DIR debe estar fuera del directorio público');
 }
 
-module.exports = { env, aesKey, privateUploadDir, isDev };
+const clavesAnteriores = (env.ENCRYPTION_KEYS_ANTERIORES || '').split(',').map(x => x.trim()).filter(Boolean)
+  .map(texto => {
+    const clave = Buffer.from(texto, 'base64');
+    if (clave.length !== 32) throw new Error('Cada clave de ENCRYPTION_KEYS_ANTERIORES debe tener 32 bytes');
+    return clave;
+  });
+
+module.exports = { env, aesKey, clavesAnteriores, privateUploadDir, isDev, analizarUriMongo };

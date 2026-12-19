@@ -99,8 +99,43 @@ const orderDto = z.object({
   }).strict()).min(1).max(100)
 }).strict();
 
+const orderStateDto = z.object({ estado: z.enum(['aprobada', 'cancelada']) }).strict();
+
+// Un lote por línea de la orden, en el mismo orden.
+const receptionDto = z.object({
+  lotes: z.array(z.object({
+    codigo_lote: z.string().trim().min(1).max(60),
+    vence_at: z.string().datetime().optional()
+  }).strict()).min(1).max(100)
+}).strict();
+
+// El modelo no vuelve a cifrar un texto que ya parece un hash Argon2: no se admite como contraseña.
+const contrasena = z.string().min(14, 'Use al menos 14 caracteres').max(256)
+  .refine(x => !x.startsWith('$argon2'), 'Contraseña no admitida');
+
+const passwordDto = z.object({ actual: z.string().min(1).max(1024), nueva: contrasena }).strict();
+const passwordResetDto = z.object({ nueva: contrasena }).strict();
+
+const ids = z.array(oid()).max(500);
+const userCreateDto = z.object({
+  email: z.string().email().max(254),
+  nombre: z.string().trim().min(1).max(160),
+  contrasena,
+  rol_ids: ids.min(1),
+  granja_ids: ids.default([]),
+  piscina_ids: ids.default([])
+}).strict();
+const userUpdateDto = z.object({
+  nombre: z.string().trim().min(1).max(160).optional(),
+  activo: z.boolean().optional(),
+  rol_ids: ids.min(1).optional(),
+  granja_ids: ids.optional(),
+  piscina_ids: ids.optional()
+}).strict().refine(x => Object.keys(x).length > 0, 'No hay cambios');
+
 module.exports = {
   validate,
   loginDto, sampleDto, waterDto, feedDto, cycleDto,
-  providerDto, orderDto
+  providerDto, orderDto, orderStateDto, receptionDto,
+  passwordDto, passwordResetDto, userCreateDto, userUpdateDto
 };

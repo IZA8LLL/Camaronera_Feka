@@ -1,0 +1,11 @@
+# Contexto de la imagen web (deploy/web.Dockerfile): solo entra lo que hace falta para compilarla.
+*
+!frontend
+!deploy/Caddyfile
+frontend/node_modules
+frontend/dist
+frontend/.angular
+frontend/test-results
+frontend/playwright-report
+**/.env
+**/.env.*

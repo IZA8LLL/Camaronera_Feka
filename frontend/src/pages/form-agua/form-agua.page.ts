@@ -1,20 +1,8 @@
-import {
-  crearParametrosAgua,
-  crearCiclo,
-  fetchGranjas,
-  fetchSiguienteCiclo,
-  type GranjaRow
-} from '../../services/operacion.service';
-import { fetchPiscinas } from '../../services/piscina.service';
-import { formatPiscinaNombre } from '../../core/ciclo-rule';
-import type { PiscinaRow } from '../../core/models/index';
+import { crearParametrosAgua } from '../../services/operacion.service';
 import { showToast } from '../../core/toast';
-import { escapeHtml, formIntro, replaceOptions } from '../../shared/ui';
-
-function getParam(key: string): string {
-  const params = new URLSearchParams(window.location.hash.split('?')[1] || '');
-  return escapeHtml(params.get(key) || '');
-}
+import { escapeHtml, formIntro } from '../../shared/ui';
+import { alEnviar, bindBackButtons, goBack, RetryKey, valor } from '../../shared/form-helpers';
+import { iniciarSeleccionCiclo } from '../../shared/seleccion-ciclo';
 
 export function renderFormAgua(): string {
   const codigo = new URLSearchParams(window.location.hash.split('?')[1] || '').get('codigo');
@@ -23,16 +11,14 @@ export function renderFormAgua(): string {
   return `
     <div class="page-header">
       <div>
-        <p class="eyebrow">Trabajo de campo / Agua</p>
         <h1 class="page-header__title" id="a-title">Calidad del agua${titleExtra}</h1>
-        <p class="page-header__subtitle">Registro de oxígeno, pH, salinidad, temperatura y amonio</p>
       </div>
-      <button class="btn btn--ghost btn--sm" data-back onclick="history.back()">← Volver</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-back>← Volver</button>
     </div>
 
     <div class="card form-card">
       <form id="agua-form">
-        ${formIntro('01', 'Ubicación del registro', 'Seleccione la granja, piscina y ciclo correspondiente.')}
+        ${formIntro('Piscina y ciclo')}
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="a-granja">Granja *</label>
@@ -64,7 +50,7 @@ export function renderFormAgua(): string {
         </div>
 
         <div class="form-section">
-          ${formIntro('02', 'Parámetros Fisicoquímicos', 'Ingresa cada valor en la unidad indicada.')}
+          ${formIntro('Parámetros')}
 
           <div class="form-row">
             <div class="form-group">
@@ -100,7 +86,7 @@ export function renderFormAgua(): string {
         <div id="a-preview" role="status" aria-live="polite" style="display:none; margin-bottom:16px;"></div>
 
         <div class="form-actions">
-          <button type="button" class="btn btn--secondary" data-back onclick="history.back()">Cancelar</button>
+          <button type="button" class="btn btn--secondary" data-back>Cancelar</button>
           <button type="submit" class="btn btn--primary" id="a-submit">
             <span id="a-btn-text">Registrar Parámetros</span>
             <div id="a-spinner" class="spinner" style="display:none; width:16px; height:16px; border-width:2px;"></div>
@@ -112,218 +98,29 @@ export function renderFormAgua(): string {
 }
 
 export async function initFormAgua() {
-  const fechaInput = document.getElementById('a-fecha') as HTMLInputElement;
-  fechaInput.value = new Date().toISOString().slice(0, 16);
-
-  const selectGranja = document.getElementById('a-granja') as HTMLSelectElement;
-  const selectPiscina = document.getElementById('a-piscina') as HTMLSelectElement;
-  const selectCiclo = document.getElementById('a-ciclo') as HTMLSelectElement;
-  const crearCicloButton = document.getElementById('a-crear-ciclo') as HTMLButtonElement;
-  const hintCiclo = document.getElementById('a-ciclo-hint')!;
-  const titleElem = document.getElementById('a-title')!;
-  const form = document.getElementById('agua-form') as HTMLFormElement;
-
-  let granjas: GranjaRow[] = [];
-  let piscinas: PiscinaRow[] = [];
-
-  function rellenarPiscinas(granjaFiltro?: string, piscinaASeleccionar?: string) {
-    const lista = (granjaFiltro && granjaFiltro !== 'all')
-      ? piscinas.filter(p => p.granja_id === granjaFiltro)
-      : piscinas;
-
-    if (lista.length === 0) {
-      selectPiscina.innerHTML = '<option value="" disabled>No hay piscinas para esta granja</option>';
-      return;
-    }
-
-    replaceOptions(selectPiscina, lista.map(p => ({
-      value: p.id, label: formatPiscinaNombre(p.codigo, p.granja_nombre)
-    })));
-
-    if (piscinaASeleccionar && lista.some(p => p.id === piscinaASeleccionar)) {
-      selectPiscina.value = piscinaASeleccionar;
-    } else {
-      selectPiscina.selectedIndex = 0;
-    }
-  }
-
-  async function actualizarCiclo() {
-    const poolId = selectPiscina.value;
-    const pool = piscinas.find(p => p.id === poolId);
-    if (!pool) return;
-
-    const granjaReal = pool.granja_id;
-    if (selectGranja.value !== granjaReal) {
-      selectGranja.value = granjaReal;
-    }
-
-    const fechaVal = fechaInput.value;
-
-    try {
-      const res = await fetchSiguienteCiclo({
-        piscina_id: pool.id,
-        granja_id: granjaReal,
-        fecha: fechaVal
-      });
-
-      const activeCycles = (res.ciclos_existentes || []).filter(c =>
-        c.estado === 'activo' && c.piscina_id === pool.id && c.granja_id === granjaReal);
-      const preferred = activeCycles.find(c => c.id === getParam('ciclo'))?.id || activeCycles[0]?.id;
-      replaceOptions(selectCiclo, activeCycles.length
-        ? activeCycles.map(c => ({ value: c.id, label: c.codigo }))
-        : [{ value: '', label: 'No hay ciclo activo' }]);
-      selectCiclo.value = preferred || '';
-      crearCicloButton.hidden = activeCycles.length > 0;
-      hintCiclo.textContent = `Registrados en ${res?.year ?? new Date().getFullYear()}: ${res?.total_registrados ?? 0} → Siguiente en secuencia: ${res?.siguiente_codigo ?? ''}`;
-      titleElem.textContent = `Calidad del agua — ${formatPiscinaNombre(pool.codigo)}`;
-    } catch {
-      selectCiclo.innerHTML = '<option value="" selected>No se pudo consultar el ciclo</option>';
-      crearCicloButton.hidden = true;
-      hintCiclo.textContent = 'No se pudo verificar el ciclo activo';
-    }
-  }
-
-  try {
-    const [granjasData, piscinasData] = await Promise.all([
-      fetchGranjas().catch(() => [] as GranjaRow[]),
-      fetchPiscinas()
-    ]);
-
-    granjas = Array.isArray(granjasData) ? granjasData : [];
-    piscinas = Array.isArray(piscinasData) ? piscinasData : [];
-
-    if (piscinas.length === 0) {
-      selectPiscina.innerHTML = '<option value="" disabled>No hay piscinas disponibles</option>';
-      return;
-    }
-
-    // Poblar Granjas
-    const granjasOptions = [{ value: 'all', label: 'Todas las Granjas' }];
-    if (granjas.length > 0) {
-      granjasOptions.push(...granjas.map(g => ({ value: g.id, label: `${g.nombre} (${g.codigo})` })));
-    } else {
-      const uniqueGranjas = Array.from(new Set(piscinas.map(p => p.granja_id)));
-      granjasOptions.push(...uniqueGranjas.map(gid => {
-        const pool = piscinas.find(p => p.granja_id === gid);
-        return { value: gid, label: pool?.granja_nombre || `Granja ${gid.slice(-4)}` };
-      }));
-    }
-    replaceOptions(selectGranja, granjasOptions);
-
-    // Pre-selección por URL params
-    const paramPiscina = getParam('piscina');
-    const paramGranja = getParam('granja');
-    const paramCodigo = getParam('codigo');
-
-    let poolPreseleccionada: PiscinaRow | undefined;
-    if (paramPiscina || paramCodigo) {
-      poolPreseleccionada = piscinas.find(p => p.id === paramPiscina || p.codigo === paramCodigo);
-    }
-
-    if (poolPreseleccionada) {
-      selectGranja.value = poolPreseleccionada.granja_id;
-      rellenarPiscinas(poolPreseleccionada.granja_id, poolPreseleccionada.id);
-    } else if (paramGranja && granjas.some(g => g.id === paramGranja)) {
-      selectGranja.value = paramGranja;
-      rellenarPiscinas(paramGranja);
-    } else {
-      selectGranja.value = 'all';
-      rellenarPiscinas('all');
-    }
-
-    await actualizarCiclo();
-  } catch {
-    selectGranja.innerHTML = '<option value="" disabled>Error al cargar granjas</option>';
-    selectPiscina.innerHTML = '<option value="" disabled>Error al cargar piscinas</option>';
-    showToast('Error al cargar datos operativos', 'error');
-  }
-
-  // Eventos reactivos
-  selectGranja.addEventListener('change', async () => {
-    rellenarPiscinas(selectGranja.value);
-    await actualizarCiclo();
-  });
-
-  selectPiscina.addEventListener('change', async () => {
-    const p = piscinas.find(x => x.id === selectPiscina.value);
-    if (p && selectGranja.value !== p.granja_id && selectGranja.value !== 'all') {
-      selectGranja.value = p.granja_id;
-    }
-    await actualizarCiclo();
-  });
-
-  fechaInput.addEventListener('change', actualizarCiclo);
-  fechaInput.addEventListener('input', actualizarCiclo);
-  crearCicloButton.addEventListener('click', async () => {
-    const pool = piscinas.find(p => p.id === selectPiscina.value);
-    if (!pool || !fechaInput.value) return;
-    crearCicloButton.disabled = true;
-    try {
-      await crearCiclo({ granja_id: pool.granja_id, piscina_id: pool.id, fecha_inicio: new Date(fechaInput.value).toISOString() });
-      await actualizarCiclo();
-      showToast('Ciclo activo creado', 'success');
-    } catch (error: unknown) {
-      showToast(error && typeof error === 'object' && 'error' in error ? String(error.error) : 'No se pudo crear el ciclo', 'error');
-    } finally {
-      crearCicloButton.disabled = false;
-    }
-  });
+  bindBackButtons();
+  const retry = new RetryKey();
+  const seleccion = await iniciarSeleccionCiclo({ prefijo: 'a', titulo: 'Calidad del agua' });
 
   // Vista previa local de alertas mientras se completa el formulario.
-  const inputs = ['a-oxigeno', 'a-ph', 'a-amonio'];
-  inputs.forEach(inputId => {
-    document.getElementById(inputId)?.addEventListener('input', updatePreview);
-  });
+  ['a-oxigeno', 'a-ph', 'a-amonio'].forEach(id => document.getElementById(id)?.addEventListener('input', updatePreview));
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById('a-submit') as HTMLButtonElement;
-    const btnText = document.getElementById('a-btn-text')!;
-    const spinner = document.getElementById('a-spinner')!;
-
-    const selectedPool = piscinas.find(p => p.id === selectPiscina.value);
-    const granjaIdFinal = selectedPool ? selectedPool.granja_id : selectGranja.value;
-
-    if (!granjaIdFinal || granjaIdFinal === 'all' || !selectPiscina.value || !selectCiclo.value) {
-      showToast('Por favor seleccione Granja, Piscina y Ciclo', 'warning');
-      return;
-    }
-
-    btn.disabled = true;
-    btnText.style.display = 'none';
-    spinner.style.display = 'block';
-
-    try {
-      const fecha = new Date(fechaInput.value);
-
-      const result = await crearParametrosAgua({
-        granja_id: granjaIdFinal.trim(),
-        piscina_id: selectPiscina.value.trim(),
-        ciclo_id: selectCiclo.value.trim(),
-        fecha: fecha.toISOString(),
-        oxigeno_mg_l: parseFloat((document.getElementById('a-oxigeno') as HTMLInputElement).value),
-        salinidad_ppt: parseFloat((document.getElementById('a-salinidad') as HTMLInputElement).value),
-        ph: parseFloat((document.getElementById('a-ph') as HTMLInputElement).value),
-        temperatura_c: parseFloat((document.getElementById('a-temp') as HTMLInputElement).value),
-        amonio_mg_l: parseFloat((document.getElementById('a-amonio') as HTMLInputElement).value)
-      });
-
-      const alerta = (result as { alerta?: boolean })?.alerta;
-      if (alerta) {
-        showToast('Parámetros registrados — Se generó una ALERTA por valores fuera de rango', 'warning');
-      } else {
-        showToast('Parámetros de agua registrados exitosamente', 'success');
-      }
-      setTimeout(() => history.back(), 1200);
-    } catch (err: unknown) {
-      const msg = (err && typeof err === 'object' && 'error' in err)
-        ? (err as { error: string }).error : 'Error al registrar parámetros';
-      showToast(msg, 'error');
-    } finally {
-      btn.disabled = false;
-      btnText.style.display = 'inline';
-      spinner.style.display = 'none';
-    }
+  const form = document.getElementById('agua-form') as HTMLFormElement;
+  alEnviar(form, 'a', 'Error al registrar parámetros', async () => {
+    const destino = seleccion.destino();
+    if (!destino) { showToast('Seleccione granja, piscina y ciclo', 'warning'); return; }
+    const payload = {
+      ...destino,
+      oxigeno_mg_l: parseFloat(valor('a-oxigeno')),
+      salinidad_ppt: parseFloat(valor('a-salinidad')),
+      ph: parseFloat(valor('a-ph')),
+      temperatura_c: parseFloat(valor('a-temp')),
+      amonio_mg_l: parseFloat(valor('a-amonio'))
+    };
+    const result = await crearParametrosAgua(payload, retry.for(payload));
+    if ((result as { alerta?: boolean })?.alerta) showToast('Parámetros de agua registrados con alerta: hay valores fuera de rango', 'warning');
+    else showToast('Parámetros de agua registrados', 'success');
+    setTimeout(() => { if (form.isConnected) goBack(); }, 1200);
   });
 }
 

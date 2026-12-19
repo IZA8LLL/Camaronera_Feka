@@ -21,6 +21,8 @@ export function showToast(message: string, type: ToastType = 'info', duration = 
   toast.textContent = message;
   toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
   c.appendChild(toast);
+  // Un toque lo cierra antes de tiempo, para que nunca tape lo que se está leyendo.
+  toast.addEventListener('click', () => toast.remove(), { once: true });
 
   setTimeout(() => {
     toast.classList.add('toast--exit');

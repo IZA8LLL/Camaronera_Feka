@@ -1,0 +1,43 @@
+# Proxy TLS y web (OPS-03). Sirve la aplicación Angular y reenvía /api, /auth y /health/ready a la API.
+# DOMINIO: nombre público (o localhost para ensayo). TLS_CADDY: "internal" (certificado local de Caddy,
+# para ensayo) o un correo para pedir el certificado a Let's Encrypt.
+{
+	admin off
+}
+
+{$DOMINIO} {
+	tls {$TLS_CADDY}
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
+		-Server
+	}
+
+	@api path /api/* /auth/* /health/ready
+	handle @api {
+		reverse_proxy api:3000 {
+			# El identificador lo pone el proxy: el cliente no puede elegirlo.
+			header_up X-Request-Id {http.request.uuid}
+			# Mientras la API reinicia, espera en lugar de responder 502.
+			lb_try_duration 15s
+			health_uri /health/ready
+			health_interval 5s
+		}
+	}
+
+	handle {
+		root * /srv
+		# Los archivos con huella en el nombre no cambian nunca; index.html se revisa siempre.
+		@inmutables path_regexp -[A-Za-z0-9]{8}\.(js|css|woff2?)$
+		header @inmutables Cache-Control "public, max-age=31536000, immutable"
+		@indice path / /index.html
+		header @indice Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

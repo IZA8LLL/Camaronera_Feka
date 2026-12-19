@@ -16,7 +16,9 @@ test('sesión: login, rotación, rechazo de token anterior y cierre', async t =>
 
   const { app, connectDB } = require('../src/server');
   const { Usuario } = require('../src/models/usuario.model');
-  await connectDB();
+  await connectDB({ revisarEsquema: false });
+  // Las pruebas corren sobre el mismo esquema que deja la migración en una base nueva.
+  await require('../src/db/migrar').migrarTodo(require('mongoose').connection.db, { aplicar: true });
   const tenantId = new mongoose.Types.ObjectId();
   await Usuario.create({
     tenant_id: tenantId, email: 'sesion@ensayo.invalid', nombre: 'Sesión de ensayo',

@@ -5,21 +5,40 @@
 const { scopeStore } = require('../config/helpers');
 
 function tenantScope(schema) {
-  function scopeQuery() {
+  const contexto = () => {
     const ctx = scopeStore.getStore();
     if (!ctx) throw new Error('Falta contexto de seguridad');
+    return ctx;
+  };
 
-    // Filtro base por tenant y granjas asignadas
-    this.where({ tenant_id: ctx.tenantId });
-    if (!ctx.isAdmin) this.where({ granja_id: { $in: ctx.granjaIds } });
+  // Condiciones del alcance. SEC-03: se añaden con $and, nunca fusionadas con el filtro de la consulta:
+  // where() mezclaba { granja_id: <id> } con { granja_id: { $in } } y la restricción se perdía.
+  function condiciones(ctx, modelName) {
+    const lista = [{ tenant_id: ctx.tenantId }];
+    if (!ctx.isAdmin) {
+      lista.push({ granja_id: { $in: ctx.granjaIds } });
+      if (schema.path('piscina_id')) lista.push({ piscina_id: { $in: ctx.piscinaIds } });
+      if (modelName === 'Piscina') lista.push({ _id: { $in: ctx.piscinaIds } });
+    }
+    return lista;
+  }
 
-    // Si el schema tiene piscina_id y no es admin, filtrar por piscinas asignadas
-    if (schema.path('piscina_id') && !ctx.isAdmin) {
-      this.where({ piscina_id: { $in: ctx.piscinaIds } });
+  // Un documento nuevo debe caer dentro del alcance; tenant_id se completa si falta.
+  function exigirDentro(ctx, doc) {
+    if (!doc.tenant_id) doc.tenant_id = ctx.tenantId;
+    const igual = (a, b) => a != null && b != null && String(a) === String(b);
+    if (!igual(doc.tenant_id, ctx.tenantId) ||
+        (!ctx.isAdmin && !ctx.granjaIds.some(x => igual(x, doc.granja_id)))) {
+      throw new Error('Granja/tenant fuera de alcance');
     }
-    if (this.model.modelName === 'Piscina' && !ctx.isAdmin) {
-      this.where({ _id: { $in: ctx.piscinaIds } });
+    if (doc.piscina_id && !ctx.isAdmin && !ctx.piscinaIds.some(x => igual(x, doc.piscina_id))) {
+      throw new Error('Piscina fuera de alcance');
     }
+  }
+
+  function scopeQuery() {
+    const ctx = contexto();
+    this.and(condiciones(ctx, this.model.modelName));
 
     // Proteger campos inmutables en operaciones de actualización
     const update = this.getUpdate?.();
@@ -41,8 +60,8 @@ function tenantScope(schema) {
 
   // Aplicar scope a todas las operaciones de lectura/escritura
   const ops = [
-    'find', 'findOne', 'countDocuments',
-    'updateOne', 'updateMany', 'findOneAndUpdate',
+    'find', 'findOne', 'countDocuments', 'distinct',
+    'updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', 'findOneAndReplace',
     'deleteOne', 'deleteMany', 'findOneAndDelete'
   ];
   for (const op of ops) {
@@ -51,30 +70,19 @@ function tenantScope(schema) {
 
   // Scope para aggregation pipeline
   schema.pre('aggregate', function () {
-    const ctx = scopeStore.getStore();
-    if (!ctx) throw new Error('Falta contexto de seguridad');
-    const match = { tenant_id: ctx.tenantId };
-    if (!ctx.isAdmin) match.granja_id = { $in: ctx.granjaIds };
-    if (schema.path('piscina_id') && !ctx.isAdmin) {
-      match.piscina_id = { $in: ctx.piscinaIds };
-    }
-    this.pipeline().unshift({ $match: match });
+    const ctx = contexto();
+    this.pipeline().unshift({ $match: { $and: condiciones(ctx, this.model().modelName) } });
   });
 
   // Scope para nuevos documentos
-  schema.pre('save', function () {
-    const ctx = scopeStore.getStore();
-    if (!ctx) throw new Error('Falta contexto de seguridad');
-    if (!this.tenant_id) this.tenant_id = ctx.tenantId;
-
-    if (!this.tenant_id.equals(ctx.tenantId) ||
-        (!ctx.isAdmin && !ctx.granjaIds.some(x => x.equals(this.granja_id)))) {
-      throw new Error('Granja/tenant fuera de alcance');
-    }
-    if (this.piscina_id && !ctx.isAdmin &&
-        !ctx.piscinaIds.some(x => x.equals(this.piscina_id))) {
-      throw new Error('Piscina fuera de alcance');
-    }
+  schema.pre('save', function () { exigirDentro(contexto(), this); });
+  schema.pre('insertMany', function (docs) {
+    const ctx = contexto();
+    for (const doc of [].concat(docs)) exigirDentro(ctx, doc);
+  });
+  // bulkWrite mezcla altas, cambios y borrados con filtros propios: no se admite en modelos con alcance.
+  schema.pre('bulkWrite', function () {
+    throw new Error('bulkWrite no está permitido en colecciones con alcance por granja');
   });
 }
 
