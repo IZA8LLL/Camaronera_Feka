@@ -1,4 +1,4 @@
-/* Prueba de calidad del código (backend/src y frontend/src), sin dependencias nuevas: usa el
+/* Prueba de calidad del código (backend/src, frontend/src, packages y mobile/src), sin dependencias nuevas: usa el
    compilador de TypeScript ya instalado. Falla si aparece algo que enreda o frena la aplicación:
    - dependencias circulares entre módulos;
    - funciones demasiado complejas, largas o anidadas;
@@ -21,7 +21,7 @@ const ts = require('typescript');
 /* --raiz y --carpetas solo los usan las pruebas del propio analizador (calidad-codigo.test.mjs). */
 const opcion = nombre => process.argv.find(a => a.startsWith(`--${nombre}=`))?.slice(nombre.length + 3);
 const RAIZ = path.resolve(opcion('raiz') ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '../..'));
-const CARPETAS = opcion('carpetas')?.split(',') ?? ['backend/src', 'frontend/src'];
+const CARPETAS = opcion('carpetas')?.split(',') ?? ['backend/src', 'frontend/src', 'packages/contratos', 'packages/client-core/src', 'mobile/src'];
 const LIMITES = {
   complejidad: 15,   // caminos independientes por función
   lineas: 80,        // líneas propias por función (sin plantillas HTML ni funciones internas con nombre)

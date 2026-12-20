@@ -4,9 +4,10 @@
 const { Router } = require('express');
 const { crearLimitador } = require('../services/limites.service');
 const { sha } = require('../config/helpers');
-const { checkBot } = require('../middlewares/bot.middleware');
+const { checkBot, checkBotNativo } = require('../middlewares/bot.middleware');
+const { exigirClienteMovil } = require('../middlewares/cliente.middleware');
 const { validate, loginDto } = require('../middlewares/validate.middleware');
-const { login, refresh } = require('../controllers/auth.controller');
+const { login, loginNativo, refresh, refreshNativo } = require('../controllers/auth.controller');
 const { env } = require('../config/env');
 
 const router = Router();
@@ -43,5 +44,11 @@ router.post('/login', loginLimitIp, loginLimitCuenta, loginLimit, checkBot, vali
 
 // POST /auth/refresh
 router.post('/refresh', cookieOrigin, refresh);
+
+// ION-01: app nativa. El refresh viaja en el cuerpo y no es una credencial que el navegador envíe solo,
+// por eso no hace falta comprobar el origen; sí se limita por IP para frenar a quien pruebe tokens.
+const refreshNativoLimit = crearLimitador({ nombre: 'refresh-nativo', ventanaMs: 15 * 60_000, limite: 60 });
+router.post('/nativo/login', exigirClienteMovil, loginLimitIp, loginLimitCuenta, loginLimit, checkBotNativo, validate(loginDto), loginNativo);
+router.post('/nativo/refresh', exigirClienteMovil, refreshNativoLimit, refreshNativo);
 
 module.exports = router;

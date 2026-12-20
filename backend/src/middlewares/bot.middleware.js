@@ -1,11 +1,13 @@
 'use strict';
 /* Middleware de verificación Cloudflare Turnstile.
    En desarrollo (NODE_ENV=development) se omite la verificación. */
-const { env, isDev } = require('../config/env');
+const { env, isDev, hostnamesNativos } = require('../config/env');
 
-async function checkBot(req, res, next) {
+/* ION-04: la app nativa también resuelve Turnstile (no se relaja la protección). Su WebView carga desde
+   server.hostname de Capacitor, así que Cloudflare informa ese dominio: se acepta solo en /auth/nativo. */
+const crearCheckBot = (dominios, { omitir = isDev } = {}) => async function checkBot(req, res, next) {
   // En desarrollo, omitir verificación de Turnstile
-  if (isDev) return next();
+  if (omitir) return next();
 
   try {
     const ua = req.get('user-agent') || '';
@@ -39,7 +41,7 @@ async function checkBot(req, res, next) {
     }
 
     if (!result.success ||
-        result.hostname !== env.TURNSTILE_HOSTNAME ||
+        !dominios().includes(result.hostname) ||
         result.action !== 'login') {
       return res.status(403).json({ error: 'Challenge inválido' });
     }
@@ -48,6 +50,9 @@ async function checkBot(req, res, next) {
   } catch (e) {
     next(e);
   }
-}
+};
 
-module.exports = { checkBot };
+const checkBot = crearCheckBot(() => [env.TURNSTILE_HOSTNAME]);
+const checkBotNativo = crearCheckBot(() => [env.TURNSTILE_HOSTNAME, ...hostnamesNativos]);
+
+module.exports = { checkBot, checkBotNativo, crearCheckBot };

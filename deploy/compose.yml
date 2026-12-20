@@ -14,6 +14,10 @@ x-entorno-api: &entorno-api
   TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:?Defina TURNSTILE_SITE_KEY en deploy/.env}
   TURNSTILE_HOSTNAME: ${DOMINIO:?Defina DOMINIO en deploy/.env}
   APP_ORIGIN: ${ORIGEN:?Defina ORIGEN en deploy/.env}
+  # App móvil (fase 7). Vacías: la API solo atiende a la web.
+  ORIGENES_NATIVOS: ${ORIGENES_NATIVOS:-}
+  TURNSTILE_HOSTNAMES_NATIVOS: ${TURNSTILE_HOSTNAMES_NATIVOS:-}
+  VERSION_MINIMA_MOVIL: ${VERSION_MINIMA_MOVIL:-}
   # Un solo proxy delante (Caddy).
   TRUST_PROXY_HOPS: "1"
   LIMITES_COMPARTIDOS: "si"
@@ -81,7 +85,8 @@ services:
   api:
     image: camaronera-api:${VERSION:?Defina VERSION}
     build:
-      context: ../backend
+      context: ..
+      dockerfile: backend/Dockerfile
     depends_on:
       mongo-init: { condition: service_completed_successfully }
     environment:

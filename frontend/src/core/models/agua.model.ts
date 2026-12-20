@@ -1,15 +1,8 @@
 
-export interface AguaPayload {
-  granja_id: string;
-  piscina_id: string;
-  ciclo_id: string;
-  fecha: string;
-  oxigeno_mg_l: number;
-  salinidad_ppt: number;
-  ph: number;
-  temperatura_c: number;
-  amonio_mg_l: number;
-}
+import type { AguaEntrada } from '@camaronera/contratos';
+
+/** Lo que acepta POST /api/parametros-agua: sale del esquema del backend (ION-06). */
+export type AguaPayload = AguaEntrada;
 
 export interface AguaResponse extends AguaPayload {
   id: string;

@@ -28,7 +28,7 @@ const CAMPOS = {
   ordenes_compra: { aprobado_at: { bsonType: 'date' }, cancelado_por: { bsonType: 'objectId' },
     recibido_por: { bsonType: 'objectId' }, recibido_at: { bsonType: 'date' } },
   sesiones_activas: { refresh_anterior_hash: { bsonType: 'string' }, revocada_at: { bsonType: 'date' },
-    revocada_motivo: { bsonType: 'string' } },
+    revocada_motivo: { bsonType: 'string' }, cliente: { enum: ['nativo'] } },
   usuarios: { contrasena_cambiada_at: { bsonType: 'date' } }
 };
 

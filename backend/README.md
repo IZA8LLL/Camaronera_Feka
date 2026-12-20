@@ -60,6 +60,12 @@ npm start
 ### Autenticación (`/auth`)
 - `POST /auth/login`: Autenticación con tenant, email, password y token de Turnstile. Retorna access_token y cookie de refresh.
 - `POST /auth/refresh`: Renovación transparente del access_token mediante cookie de refresh.
+- `POST /auth/nativo/login` y `POST /auth/nativo/refresh`: lo mismo para la app móvil, sin cookie. Exigen `X-Cliente: movil/x.y.z`. El refresh se devuelve en el cuerpo (`Cache-Control: no-store`), y en cada renovación la app envía `siguiente`, el secreto que quiere usar después (43 caracteres base64url). Si repite la misma petición porque perdió la respuesta, la sesión no se cierra. Un token de la web no sirve en estas rutas, ni uno de la app en las de la web.
+
+### Versiones y clientes
+- `/api/v1/...` es la ruta estable para clientes instalados; `/api/...` sigue funcionando para la web.
+- `X-Cliente: movil/x.y.z` es opcional en la web. Si el valor es inválido se responde 400; si la versión es menor que `VERSION_MINIMA_MOVIL`, 426 con `version_minima`.
+- CORS: `APP_ORIGIN` usa cookies; los orígenes de `ORIGENES_NATIVOS` no las usan. Cualquier otro origen no recibe cabeceras CORS.
 
 ### Rutas Protegidas (`/api`)
 - `GET /api/me`: Información del usuario en sesión, permisos RBAC y asignación de granjas.

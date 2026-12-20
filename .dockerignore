@@ -1,11 +1,22 @@
-# Contexto de la imagen web (deploy/web.Dockerfile): solo entra lo que hace falta para compilarla.
+# Contexto de las imágenes (backend/Dockerfile y deploy/web.Dockerfile, ambas desde la raíz):
+# solo entra lo que hace falta para construirlas. Nada de secretos, datos locales ni pruebas.
 *
 !frontend
+!backend
+!packages/contratos
+!packages/client-core/src
 !deploy/Caddyfile
-frontend/node_modules
+**/node_modules
+**/.env
+**/.env.*
+**/*.log
+**/*.local
 frontend/dist
 frontend/.angular
 frontend/test-results
 frontend/playwright-report
-**/.env
-**/.env.*
+backend/.local
+backend/test
+backend/test-support
+backend/uploads
+backend/seeds

@@ -7,6 +7,10 @@
     "dev": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "test": "npm --prefix backend test",
-    "test:e2e": "npm --prefix frontend run test:e2e"
+    "test:e2e": "npm --prefix frontend run test:e2e",
+    "test:core": "npm --prefix packages/client-core test",
+    "calidad": "npm --prefix frontend run calidad",
+    "movil": "npm --prefix mobile start",
+    "build:movil": "npm --prefix mobile run build"
   }
 }

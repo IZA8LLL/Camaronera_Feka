@@ -1,0 +1,21 @@
+{
+  "//": "Comprueba client-core por separado (npm run typecheck en frontend lo usa). Sin DOM más allá de fetch: ION-03.",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowJs": true,
+    "skipLibCheck": true,
+    "lib": ["ES2022", "DOM"],
+    "types": [],
+    "paths": {
+      "@camaronera/contratos": ["../contratos/tipos.d.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

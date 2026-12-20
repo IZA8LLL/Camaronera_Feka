@@ -15,7 +15,13 @@
     "importHelpers": true,
     "target": "ES2022",
     "module": "ES2022",
-    "allowImportingTsExtensions": false
+    "allowImportingTsExtensions": false,
+    "allowJs": true,
+    "rootDir": "..",
+    "paths": {
+      "@camaronera/contratos": ["../packages/contratos/tipos.d.ts"],
+      "@camaronera/client-core": ["../packages/client-core/src/index.ts"]
+    }
   },
   "angularCompilerOptions": {
     "enableI18nLegacyMessageIdFormat": false,

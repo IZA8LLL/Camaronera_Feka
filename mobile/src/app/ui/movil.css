@@ -1,0 +1,57 @@
+/* Ionic toma los colores y la letra de la web (tokens.css): así el modo oscuro y
+   cualquier cambio de paleta valen para las dos aplicaciones. */
+:root {
+  --ion-font-family: var(--font-family);
+  --ion-background-color: var(--bg-primary);
+  --ion-text-color: var(--text-primary);
+  --ion-toolbar-background: var(--bg-topbar);
+  --ion-toolbar-color: var(--text-primary);
+  --ion-toolbar-border-color: var(--border-dark);
+  --ion-color-primary: var(--accent-primary);
+  --ion-color-primary-contrast: var(--on-accent);
+}
+
+body { font: .9375rem/1.55 var(--font-family); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p, ul { margin: 0; }
+:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 4px; }
+.icon { width: 20px; height: 20px; flex-shrink: 0; }
+
+/* Barra superior: la de la web en pantallas pequeñas (layout.css). */
+.header-md { box-shadow: none; }
+ion-toolbar { --border-width: 0 0 1px; --border-style: solid; --min-height: 60px; --padding-start: 12px; --padding-end: 12px; }
+.barra { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.barra__titulo { flex: 1; min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
+.barra__marca { width: 34px; height: 34px; border-radius: 10px; }
+.barra__marca .icon { width: 20px; height: 20px; }
+.btn--icono { min-width: 44px; padding: 10px; }
+.btn--icono .icon { width: 18px; height: 18px; }
+.atras .icon { transform: rotate(180deg); }
+.contador { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--warning-dim); color: var(--warning); font-size: .75rem; font-weight: 600; }
+
+/* Contenido: los márgenes de .layout__main de la web en el teléfono. */
+.pagina { padding: 20px 16px calc(28px + env(safe-area-inset-bottom)); }
+.pagina .page-header { margin-bottom: 20px; }
+.pool-grid { gap: 16px; }
+.aviso-sin-red { margin: 0 0 16px; padding: 12px 16px; border-left: 2px solid var(--warning); background: var(--warning-dim); color: var(--warning); font-size: .8125rem; }
+
+/* Agua o muestreo: dos botones como el selector de tema de la web. */
+.selector { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.selector .btn[aria-pressed='true'] { background: var(--nav-active-bg); border-color: var(--border-input); color: var(--nav-active-text); font-weight: 600; }
+.form-actions .btn { flex: 1; }
+
+/* Pendientes: filas como las alertas del panel de la web. */
+.fila-pendiente { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-dark); }
+.fila-pendiente:first-child { border-top: 0; padding-top: 0; }
+.fila-pendiente > .icon { color: var(--text-muted); }
+.fila-pendiente__texto { flex: 1; min-width: 0; }
+.fila-pendiente__titulo { font-size: var(--font-sm); font-weight: 600; }
+.fila-pendiente__detalle { margin-top: 4px; color: var(--text-secondary); font-size: var(--font-xs); overflow-wrap: anywhere; }
+
+/* Inicio de sesión: la tarjeta de la web ocupa toda la pantalla del teléfono. */
+.login-panel { min-height: 100%; padding: calc(88px + env(safe-area-inset-top)) 20px 32px; }
+.login-theme-controls { top: calc(20px + env(safe-area-inset-top)); right: 20px; }
+.login-card { max-width: 100%; padding: 28px 20px; }
+
+/* Avisos: los de la web (.toast), encima de la barra de gestos. */
+.toast-container { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); max-width: none; }
+.toast { max-width: none; }

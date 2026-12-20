@@ -22,10 +22,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            packages/contratos/package-lock.json
+      # Los tipos de las peticiones salen de packages/contratos (ION-06).
+      - run: npm ci --prefix ../packages/contratos
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
+      # Núcleo compartido con la app (ION-03, ION-05): tipos y pruebas sin navegador.
+      - run: npx tsc -p ../packages/client-core/tsconfig.json
+      - run: npm --prefix ../packages/client-core test
       # Código enredado, recursividad sin revisar, await en bucles, fugas de escuchas, duplicados.
       - run: npm run calidad
       - run: npm run test:calidad
@@ -43,7 +50,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            packages/contratos/package-lock.json
+      - run: npm ci --prefix ../packages/contratos
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
@@ -61,6 +71,9 @@ jobs:
           cache-dependency-path: |
             frontend/package-lock.json
             backend/package-lock.json
+            packages/contratos/package-lock.json
+      - run: npm ci
+        working-directory: packages/contratos
       - run: npm ci
         working-directory: backend
       - run: npm ci
@@ -82,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t camaronera-api:ci backend
+      - run: docker build -f backend/Dockerfile -t camaronera-api:ci .
       - run: docker build -f deploy/web.Dockerfile -t camaronera-web:ci .
       - name: Validate deploy/compose.yml
         run: docker compose -f deploy/compose.yml --env-file deploy/.env.example config --quiet
@@ -90,6 +103,28 @@ jobs:
           VERSION: ci
           TURNSTILE_SITE_KEY: ci
           TURNSTILE_SECRET: ci
+
+  # Fase 7: la app de campo compila con los mismos contratos y el mismo núcleo que la web.
+  movil:
+    name: Mobile app build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            mobile/package-lock.json
+            packages/contratos/package-lock.json
+      - run: npm ci --prefix ../packages/contratos
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run typecheck
+      - run: npm run build
 
   backend:
     name: Backend tests and dependency audit
@@ -103,7 +138,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: |
+            backend/package-lock.json
+            packages/contratos/package-lock.json
+      # La API valida con packages/contratos (ION-06).
+      - run: npm ci --prefix ../packages/contratos
+      - run: npm audit --audit-level=moderate --prefix ../packages/contratos
       - run: npm ci
       - run: npm audit --audit-level=moderate
       - run: npm test

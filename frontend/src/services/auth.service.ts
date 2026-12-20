@@ -1,4 +1,4 @@
-import { apiFetch, getAccessToken, restoreAccessToken, setAccessToken } from './api.service';
+import { apiFetch, clienteWeb, getAccessToken, restoreAccessToken } from './api.service';
 import type { AuthResponse, MeResponse, UserInfo } from '../core/models/index';
 
 let currentUser: UserInfo | null = null;
@@ -34,18 +34,12 @@ export async function login(
   turnstileToken?: string,
   tenantId?: string
 ): Promise<AuthResponse> {
-  const payload: Record<string, string> = { email, password };
-  if (turnstileToken) payload.turnstile_token = turnstileToken;
-  if (tenantId) payload.tenant_id = tenantId;
-
-  const data = await apiFetch<AuthResponse>('/auth/login', {
-    method: 'POST',
-    body: JSON.stringify(payload)
+  const data = await clienteWeb.entrar({
+    email, password,
+    ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
+    ...(tenantId ? { tenant_id: tenantId } : {})
   });
-
-  setAccessToken(data.access_token);
   currentUser = data.user;
-
   return data;
 }
 
@@ -53,14 +47,8 @@ export async function fetchMe(): Promise<MeResponse> {
   return apiFetch<MeResponse>('/api/me');
 }
 
+/** Cierra la sesión en el servidor si hay red; en el navegador se cierra siempre y vuelve al login. */
 export async function logout(): Promise<void> {
-  try {
-    if (await isAuthenticated()) await apiFetch('/api/logout', { method: 'POST' });
-  } catch {
-    // Ignorar errores de logout
-  } finally {
-    setAccessToken(null);
-    currentUser = null;
-    window.location.hash = '#/login';
-  }
+  currentUser = null;
+  await clienteWeb.salir();
 }

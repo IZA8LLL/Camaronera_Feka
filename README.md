@@ -6,6 +6,9 @@ Proyecto académico para registrar y consultar operaciones de granjas camaronera
 
 - `backend/`: API Express, autenticación, autorización y persistencia en MongoDB.
 - `frontend/`: aplicación Angular, páginas, servicios y estilos.
+- `mobile/`: app de campo con Ionic y Capacitor; registra agua y muestreos aunque no haya señal (vea `mobile/README.md`).
+- `packages/contratos/`: reglas de validación de cada petición. La API las aplica y la web y la app toman de ellas sus tipos.
+- `packages/client-core/`: cliente HTTP, sesión y cola sin conexión, compartidos por la web y la app; no usa nada propio del navegador.
 - `docs/MODELADO_BASE_DATOS.md`: modelo de datos.
 - `specs/`: especificaciones funcionales del proyecto.
 
@@ -18,6 +21,7 @@ Requisitos: Node.js y una instancia de MongoDB compatible con las transacciones 
 En dos terminales:
 
 ```bash
+npm ci --prefix packages/contratos   # una vez: la API y la web lo necesitan
 cd backend
 npm ci
 npm run dev
@@ -109,7 +113,10 @@ Cuentas de MongoDB (`deploy/mongo/usuarios-app.js`): `camaronera_api` puede leer
 
 ```bash
 cd backend && npm test
+cd packages/client-core && npm test   # sesión nativa y cola sin conexión
+cd frontend && npm run calidad         # código enredado, recursividad, duplicados (incluye packages y mobile)
 cd frontend && npm run build
+cd mobile && npm run build
 cd frontend && npm run test:e2e        # interfaz con la API simulada
 cd frontend && npm run test:e2e:real   # recorridos reales: web, API y MongoDB temporal
 ```

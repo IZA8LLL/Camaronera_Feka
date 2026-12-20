@@ -36,7 +36,14 @@ const envSchema = z.object({
   LIMITE_IP_POR_MINUTO: z.coerce.number().int().min(10).max(100000).default(600),
   PRIVATE_UPLOAD_DIR: z.string().min(2).default('../uploads'),
   BOOTSTRAP_EMAIL: z.string().email().optional(),
-  BOOTSTRAP_PASSWORD: z.string().min(14).optional()
+  BOOTSTRAP_PASSWORD: z.string().min(14).optional(),
+  // ION-02: orígenes de la app nativa (Capacitor), separados por comas. Sin cookies: usan el token en el cuerpo.
+  ORIGENES_NATIVOS: z.string().optional(),
+  // ION-04: dominios con los que la app nativa resuelve Turnstile (server.hostname de Capacitor).
+  TURNSTILE_HOSTNAMES_NATIVOS: z.string().optional(),
+  // ION-07: versión más antigua de la app móvil que aún entiende esta API (x.y.z).
+  // Vacía (como la pasa Compose cuando no se define) equivale a no exigir versión.
+  VERSION_MINIMA_MOVIL: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).or(z.literal('')).optional()
 }).strict();
 
 const envInput = Object.fromEntries(
@@ -93,4 +100,19 @@ const clavesAnteriores = (env.ENCRYPTION_KEYS_ANTERIORES || '').split(',').map(x
     return clave;
   });
 
-module.exports = { env, aesKey, clavesAnteriores, privateUploadDir, isDev, analizarUriMongo };
+const lista = texto => (texto || '').split(',').map(x => x.trim()).filter(Boolean);
+
+// Un origen es esquema://host[:puerto], sin ruta. «*» y «null» no se admiten: el origen se compara exacto.
+const origenesNativos = lista(env.ORIGENES_NATIVOS).map(origen => {
+  const m = /^([a-z][a-z\d+.-]*):\/\/([a-z\d.-]+)(:\d{1,5})?$/i.exec(origen);
+  if (!m) throw new Error(`ORIGENES_NATIVOS: «${origen}» no es un origen (esquema://host[:puerto])`);
+  if (origen === env.APP_ORIGIN) throw new Error('ORIGENES_NATIVOS no debe repetir APP_ORIGIN');
+  if (env.NODE_ENV === 'production' && m[1] === 'http') throw new Error('ORIGENES_NATIVOS no admite http en producción');
+  return origen;
+});
+const hostnamesNativos = lista(env.TURNSTILE_HOSTNAMES_NATIVOS).map(host => {
+  if (!/^[a-z\d.-]{3,253}$/i.test(host)) throw new Error(`TURNSTILE_HOSTNAMES_NATIVOS: «${host}» no es un dominio`);
+  return host.toLowerCase();
+});
+
+module.exports = { env, aesKey, clavesAnteriores, privateUploadDir, isDev, analizarUriMongo, origenesNativos, hostnamesNativos };

@@ -98,3 +98,12 @@ dumps/
 
 # Despliegue con Docker: versiones en marcha en este servidor
 deploy/.version-*
+
+# App móvil: compilación y plataformas nativas generadas (npx cap add)
+mobile/www/
+mobile/.angular/
+mobile/android/
+mobile/ios/
+
+# Copia de frontend/public/icons.svg (mobile/scripts/iconos-web.mjs)
+mobile/src/recursos/

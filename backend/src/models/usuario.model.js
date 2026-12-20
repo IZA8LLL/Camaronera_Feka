@@ -68,7 +68,9 @@ const sesionSchema = new mongoose.Schema({
   // Hash del refresh anterior: si reaparece fuera de la ventana de gracia, alguien lo copió.
   refresh_anterior_hash: String,
   revocada_at: Date,
-  revocada_motivo: String
+  revocada_motivo: String,
+  // ION-01: 'nativo' si el refresh viaja en el cuerpo (app móvil). Sin campo, la sesión es de la web (cookie).
+  cliente: { type: String, enum: ['nativo'] }
 }, schemaOptions);
 
 const Sesion = mongoose.model('Sesion', sesionSchema, 'sesiones_activas');

@@ -1,0 +1,14 @@
+{
+  "name": "@camaronera/contratos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Contratos de entrada de la API (Zod), compartidos por el backend, la web y la app móvil (ION-06)",
+  "main": "index.js",
+  "types": "tipos.d.ts",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

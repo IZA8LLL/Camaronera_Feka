@@ -1,3 +1,4 @@
+import type { AlimentacionEntrada, ErrorApi } from '@camaronera/contratos';
 
 export * from './usuario.model';
 export * from './piscina.model';
@@ -5,19 +6,7 @@ export * from './muestreo.model';
 export * from './agua.model';
 export * from './orden-compra.model';
 
-export interface AlimentacionPayload {
-  granja_id: string;
-  piscina_id: string;
-  ciclo_id: string;
-  lote_id: string;
-  fecha: string;
-  cantidad_kg: number;
-  fca?: number;
-  biomasa_kg?: number;
-  observacion?: string;
-}
+/** Lo que acepta POST /api/alimentacion: sale del esquema del backend (ION-06). */
+export type AlimentacionPayload = AlimentacionEntrada;
 
-export interface ApiError {
-  error: string;
-  issues?: Array<{ campo: string; mensaje: string }>;
-}
+export type ApiError = ErrorApi;

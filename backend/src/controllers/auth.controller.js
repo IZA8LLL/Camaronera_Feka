@@ -1,5 +1,5 @@
 'use strict';
-/* Controlador de autenticación: Login, Refresh Token y Logout.
+/* Controlador de autenticación: Login, Refresh Token y Logout, para la web (cookie) y la app nativa (cuerpo).
    Login verifica Argon2id y crea sesión con token par (access + refresh).
    Refresh rota atómicamente el refresh token y JTI. */
 const { registro } = require('../config/registro');
@@ -60,125 +60,173 @@ const verificarFicticio = async password => {
   return false;
 };
 
-// POST /auth/login
-async function login(req, res, next) {
-  try {
-    const { tenant_id, email, password } = req.data;
-    const filter = { email: email.toLowerCase(), activo: true };
-    if (tenant_id) filter.tenant_id = id(tenant_id);
+const NATIVO = 'nativo';
+const FORMATO_REFRESH = /^([a-f\d]{24})\.([A-Za-z0-9_-]{43})$/;
+const SECRETO = /^[A-Za-z0-9_-]{43}$/;
 
-    // SEC-05: el correo es único en todo el sistema (índice uniq_usuario_email_global). Si una base
-    // antigua aún tiene el mismo correo en dos empresas, entra quien tenga la contraseña correcta.
-    const candidatos = await Usuario.find(filter).select('+password_hash').limit(5);
-    let user = null;
-    // secuencial: se detiene en el primer candidato con la contraseña correcta (como mucho 5).
-    for (const candidato of candidatos) {
-      if (await argon2.verify(candidato.password_hash, password)) { user = candidato; break; }
-    }
-    if (!candidatos.length) await verificarFicticio(password);
+const cuerpoSesion = (user, sessionId, jti) => ({
+  access_token: createAccess(user, sessionId, jti),
+  token_type: 'Bearer',
+  expires_in: 900,
+  user: {
+    id: String(user._id),
+    nombre: user.nombre,
+    email: user.email,
+    tenant_id: String(user.tenant_id)
+  }
+});
 
-    if (!user) {
-      await Promise.all(candidatos.map(candidato =>
-        auditarAcceso(req, { tenantId: candidato.tenant_id, userId: candidato._id, accion: 'login', resultado: 'denegado' })));
-      return res.status(401).json({ error: 'Credenciales inválidas' });
-    }
+/** Devuelve el usuario si la contraseña es correcta; si no, audita el intento y devuelve null. */
+async function verificarCredenciales(req) {
+  const { tenant_id, email, password } = req.data;
+  const filter = { email: email.toLowerCase(), activo: true };
+  if (tenant_id) filter.tenant_id = id(tenant_id);
 
-    const { refresh, jti } = tokenPair();
-    const session = await Sesion.create({
-      tenant_id: user.tenant_id,
-      usuario_id: user._id,
-      jti_hash: sha(jti),
-      refresh_hash: sha(refresh),
-      expires_at: new Date(Date.now() + cookieOptions.maxAge),
-      revocada: false,
-      ip_hash: sha(req.ip || ''),
-      user_agent: (req.get('user-agent') || '').slice(0, 250)
-    });
+  // SEC-05: el correo es único en todo el sistema (índice uniq_usuario_email_global). Si una base
+  // antigua aún tiene el mismo correo en dos empresas, entra quien tenga la contraseña correcta.
+  const candidatos = await Usuario.find(filter).select('+password_hash').limit(5);
+  // secuencial: se detiene en el primer candidato con la contraseña correcta (como mucho 5).
+  for (const candidato of candidatos) {
+    if (await argon2.verify(candidato.password_hash, password)) return candidato;
+  }
+  if (!candidatos.length) await verificarFicticio(password);
+  await Promise.all(candidatos.map(candidato =>
+    auditarAcceso(req, { tenantId: candidato.tenant_id, userId: candidato._id, accion: 'login', resultado: 'denegado' })));
+  return null;
+}
 
-    // Actualizar último acceso
-    await Usuario.updateOne({ _id: user._id }, { $set: { ultimo_acceso: new Date() } });
-    await auditarAcceso(req, { tenantId: user.tenant_id, userId: user._id, accion: 'login' });
+/* La web recibe el refresh en una cookie httpOnly; la app nativa (ION-01), en el cuerpo, para guardarlo
+   en el llavero del sistema. Las sesiones no se mezclan: un token nativo no sirve en /auth/refresh. */
+function crearLogin({ nativo }) {
+  return async function login(req, res, next) {
+    try {
+      const user = await verificarCredenciales(req);
+      if (!user) return res.status(401).json({ error: 'Credenciales inválidas' });
 
-    res.cookie('refresh_token', `${session._id}.${refresh}`, cookieOptions);
-    res.json({
-      access_token: createAccess(user, session._id, jti),
-      token_type: 'Bearer',
-      expires_in: 900,
-      user: {
-        id: String(user._id),
-        nombre: user.nombre,
-        email: user.email,
-        tenant_id: String(user.tenant_id)
+      const { refresh, jti } = tokenPair();
+      const session = await Sesion.create({
+        tenant_id: user.tenant_id,
+        usuario_id: user._id,
+        jti_hash: sha(jti),
+        refresh_hash: sha(refresh),
+        expires_at: new Date(Date.now() + cookieOptions.maxAge),
+        revocada: false,
+        ip_hash: sha(req.ip || ''),
+        user_agent: (req.get('user-agent') || '').slice(0, 250),
+        ...(nativo ? { cliente: NATIVO } : {})
+      });
+
+      await Usuario.updateOne({ _id: user._id }, { $set: { ultimo_acceso: new Date() } });
+      await auditarAcceso(req, { tenantId: user.tenant_id, userId: user._id, accion: 'login',
+        ...(nativo ? { detalle: 'app nativa' } : {}) });
+
+      const token = `${session._id}.${refresh}`;
+      if (nativo) {
+        res.set('Cache-Control', 'no-store');
+        return res.json({ ...cuerpoSesion(user, session._id, jti), refresh_token: token, refresh_expires_in: cookieOptions.maxAge / 1000 });
       }
-    });
+      res.cookie('refresh_token', token, cookieOptions);
+      res.json(cuerpoSesion(user, session._id, jti));
+    } catch (e) { next(e); }
+  };
+}
+
+const invalida = (error = 'Sesión inválida') => ({ status: 401, error });
+
+/** Qué hacer con el token presentado: 'rotar' (es el vigente), 'repetir' (la app repite una renovación
+    cuya respuesta perdió) o 'rechazar' (y, si es una copia tardía, cerrar la sesión). */
+async function clasificar(req, userSession, oldHash, { nativo, siguiente }) {
+  if (userSession.refresh_hash === oldHash) return 'rotar';
+  const esAnterior = userSession.refresh_anterior_hash === oldHash;
+  // La misma petición repetida: el servidor ya rotó al secreto propuesto y solo la app lo conoce.
+  // No depende de la ventana de gracia: la app pudo pasar horas sin red con la respuesta perdida.
+  if (nativo && esAnterior && userSession.refresh_hash === sha(siguiente)) return 'repetir';
+  // Un token ya rotado que vuelve pasada la ventana de gracia indica que alguien lo copió: se cierra la sesión.
+  // Dentro de la gracia (otra pestaña, una red que repite) se rechaza sin cerrarla.
+  if (esAnterior && Date.now() - (userSession.rotada_en?.getTime() || 0) > GRACIA_REFRESH_MS) {
+    await Sesion.updateOne({ _id: userSession._id },
+      { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'refresh_reutilizado' } });
+    await auditarAcceso(req, { tenantId: userSession.tenant_id, userId: userSession.usuario_id,
+      accion: 'refresh', resultado: 'denegado', detalle: 'Token de renovación reutilizado; sesión revocada' });
+  }
+  return 'rechazar';
+}
+
+/** Rota el refresh de una sesión. Devuelve { token, cuerpo, maxAge } o { status, error }.
+    En la app nativa el siguiente secreto lo propone el cliente (ION-01): lo guarda en el llavero antes de
+    enviar la petición y, si la respuesta no llega, repite exactamente la misma petición más tarde. */
+async function rotar(req, presentado, { nativo, siguiente }) {
+  const match = FORMATO_REFRESH.exec(typeof presentado === 'string' ? presentado : '');
+  if (!match) return invalida();
+
+  const oldHash = sha(match[2]);
+  const userSession = await Sesion.findOne({ _id: id(match[1]), revocada: false, expires_at: { $gt: new Date() } });
+  if (!userSession || (userSession.cliente === NATIVO) !== nativo) return invalida();
+
+  const decision = await clasificar(req, userSession, oldHash, { nativo, siguiente });
+  if (decision === 'rechazar') return invalida();
+  const repeticion = decision === 'repetir';
+  const limite = inicioDe(userSession) + SESION_MAXIMA_MS;
+  if (Date.now() >= limite) {
+    await Sesion.updateOne({ _id: userSession._id },
+      { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'duracion_maxima' } });
+    return invalida('Sesión vencida; vuelva a iniciar sesión');
+  }
+
+  const user = await Usuario.findOne({ _id: userSession.usuario_id, tenant_id: userSession.tenant_id, activo: true });
+  if (!user) return invalida();
+
+  const { refresh: aleatorio, jti } = tokenPair();
+  const nuevo = nativo ? siguiente : aleatorio;
+  const cambios = {
+    jti_hash: sha(jti),
+    expires_at: new Date(Math.min(Date.now() + cookieOptions.maxAge, limite)),
+    ...(repeticion ? {} : { refresh_hash: sha(nuevo), refresh_anterior_hash: oldHash, rotada_en: new Date() })
+  };
+  // Condicionado al hash vigente: dos renovaciones simultáneas no pueden ganar las dos.
+  const session = await Sesion.findOneAndUpdate(
+    { _id: userSession._id, refresh_hash: userSession.refresh_hash, revocada: false },
+    { $set: cambios },
+    { returnDocument: 'after' }
+  );
+  if (!session) return invalida('Sesión reutilizada');
+
+  return {
+    token: `${session._id}.${nuevo}`,
+    cuerpo: cuerpoSesion(user, session._id, jti),
+    maxAge: Math.min(cookieOptions.maxAge, limite - Date.now())
+  };
+}
+
+// POST /auth/login
+const login = crearLogin({ nativo: false });
+// POST /auth/nativo/login
+const loginNativo = crearLogin({ nativo: true });
+
+// POST /auth/refresh  (cookie)
+async function refresh(req, res, next) {
+  try {
+    const r = await rotar(req, req.cookies?.refresh_token, { nativo: false });
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.cookie('refresh_token', r.token, { ...cookieOptions, maxAge: r.maxAge });
+    res.json(r.cuerpo);
   } catch (e) { next(e); }
 }
 
-// POST /auth/refresh
-async function refresh(req, res, next) {
+// POST /auth/nativo/refresh  { refresh_token, siguiente }
+async function refreshNativo(req, res, next) {
   try {
-    const match = /^([a-f\d]{24})\.([A-Za-z0-9_-]{43})$/.exec(req.cookies?.refresh_token || '');
-    if (!match) return res.status(401).json({ error: 'Sesión inválida' });
-
-    const oldHash = sha(match[2]);
-    const userSession = await Sesion.findOne({ _id: id(match[1]), revocada: false, expires_at: { $gt: new Date() } });
-    if (!userSession) return res.status(401).json({ error: 'Sesión inválida' });
-
-    if (userSession.refresh_hash !== oldHash) {
-      // Un token ya rotado que vuelve pasada la ventana de gracia indica que alguien lo copió: se cierra la sesión.
-      const reutilizado = userSession.refresh_anterior_hash === oldHash &&
-        Date.now() - (userSession.rotada_en?.getTime() || 0) > GRACIA_REFRESH_MS;
-      if (reutilizado) {
-        await Sesion.updateOne({ _id: userSession._id },
-          { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'refresh_reutilizado' } });
-        await auditarAcceso(req, { tenantId: userSession.tenant_id, userId: userSession.usuario_id,
-          accion: 'refresh', resultado: 'denegado', detalle: 'Token de renovación reutilizado; sesión revocada' });
-      }
-      return res.status(401).json({ error: 'Sesión inválida' });
+    const siguiente = req.body?.siguiente;
+    if (typeof siguiente !== 'string' || !SECRETO.test(siguiente)) {
+      return res.status(400).json({ error: 'Falta el secreto siguiente (32 bytes en base64url)' });
     }
-    const limite = inicioDe(userSession) + SESION_MAXIMA_MS;
-    if (Date.now() >= limite) {
-      await Sesion.updateOne({ _id: userSession._id },
-        { $set: { revocada: true, revocada_at: new Date(), revocada_motivo: 'duracion_maxima' } });
-      return res.status(401).json({ error: 'Sesión vencida; vuelva a iniciar sesión' });
+    if (typeof req.body?.refresh_token === 'string' && req.body.refresh_token.endsWith(`.${siguiente}`)) {
+      return res.status(400).json({ error: 'El secreto siguiente debe ser nuevo' });
     }
-
-    const user = await Usuario.findOne({
-      _id: userSession.usuario_id,
-      tenant_id: userSession.tenant_id,
-      activo: true
-    });
-    if (!user) return res.status(401).json({ error: 'Sesión inválida' });
-
-    const { refresh: newRefresh, jti } = tokenPair();
-    const session = await Sesion.findOneAndUpdate(
-      { _id: userSession._id, refresh_hash: oldHash, revocada: false },
-      {
-        $set: {
-          refresh_hash: sha(newRefresh),
-          refresh_anterior_hash: oldHash,
-          jti_hash: sha(jti),
-          rotada_en: new Date(),
-          expires_at: new Date(Math.min(Date.now() + cookieOptions.maxAge, limite))
-        }
-      },
-      { returnDocument: 'after' }
-    );
-
-    if (!session) return res.status(401).json({ error: 'Sesión reutilizada' });
-
-    res.cookie('refresh_token', `${session._id}.${newRefresh}`, { ...cookieOptions, maxAge: Math.min(cookieOptions.maxAge, limite - Date.now()) });
-    res.json({
-      access_token: createAccess(user, session._id, jti),
-      token_type: 'Bearer',
-      expires_in: 900,
-      user: {
-        id: String(user._id),
-        nombre: user.nombre,
-        email: user.email,
-        tenant_id: String(user.tenant_id)
-      }
-    });
+    const r = await rotar(req, req.body?.refresh_token, { nativo: true, siguiente });
+    if (r.error) return res.status(r.status).json({ error: r.error });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ...r.cuerpo, refresh_token: r.token, refresh_expires_in: Math.floor(r.maxAge / 1000) });
   } catch (e) { next(e); }
 }
 
@@ -225,4 +273,5 @@ async function logout(req, res, next) {
   } catch (e) { next(e); }
 }
 
-module.exports = { login, refresh, logout, cambiarContrasena, cookieOptions, auditarAcceso, SESION_MAXIMA_MS };
+module.exports = { login, loginNativo, refresh, refreshNativo, logout, cambiarContrasena, cookieOptions, auditarAcceso,
+  SESION_MAXIMA_MS, GRACIA_REFRESH_MS };

@@ -1,0 +1,6 @@
+/* Base de Ionic. Los colores, la tipografía y los componentes son los de la web
+   (frontend/src/theme), que angular.json carga a continuación, y los ajustes propios del
+   teléfono están en src/app/ui/movil.css. */
+@import '@ionic/angular/css/core.css';
+@import '@ionic/angular/css/normalize.css';
+@import '@ionic/angular/css/structure.css';

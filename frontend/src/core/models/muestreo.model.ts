@@ -1,15 +1,8 @@
 
-export interface MuestreoPayload {
-  granja_id: string;
-  piscina_id: string;
-  ciclo_id: string;
-  fecha: string;
-  peso_promedio_g: number;
-  talla_promedio_cm: number;
-  muestra_individuos: number;
-  biomasa_estimada_kg: number;
-  observacion?: string;
-}
+import type { MuestreoEntrada } from '@camaronera/contratos';
+
+/** Lo que acepta POST /api/muestreos: sale del esquema del backend (ION-06). */
+export type MuestreoPayload = MuestreoEntrada;
 
 export interface MuestreoResponse extends MuestreoPayload {
   id: string;

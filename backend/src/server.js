@@ -2,7 +2,6 @@
 const express = require('express');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
-const cors = require('cors');
 const mongoose = require('mongoose');
 const multer = require('multer');
 
@@ -12,6 +11,7 @@ const { migrarTodo } = require('./db/migrar');
 const { sanitize } = require('./middlewares/sanitize.middleware');
 const { registro, registrarPeticiones } = require('./config/registro');
 const { crearLimitador } = require('./services/limites.service');
+const { corsPorOrigen, versionCliente } = require('./middlewares/cliente.middleware');
 const authRoutes = require('./routes/auth.routes');
 const apiRoutes = require('./routes/api.routes');
 
@@ -49,12 +49,8 @@ app.use(helmet({
   noSniff: true
 }));
 
-app.use(cors({
-  origin: env.APP_ORIGIN,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key']
-}));
+// ION-02: la web con cookie y la app nativa sin ella; otro origen no recibe cabeceras CORS.
+app.use(corsPorOrigen);
 
 if (!isDev) {
   app.use((req, res, next) => {
@@ -71,7 +67,12 @@ app.use(sanitize);
 
 app.use(crearLimitador({ nombre: 'ip', ventanaMs: 60_000, limite: env.LIMITE_IP_POR_MINUTO }));
 
+app.use(versionCliente);
+
 app.use('/auth', authRoutes);
+// ION-07: la app móvil usa /api/v1; la web, que se despliega con la API, sigue en /api.
+app.use('/api/v1', apiRoutes);
+app.use('/api/v1', (_req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
 app.use('/api', apiRoutes);
 
 // Vida: el proceso responde. Sirve para reiniciarlo si se cuelga, no para enviarle tráfico.
