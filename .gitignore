@@ -107,3 +107,7 @@ mobile/ios/
 
 # Copia de frontend/public/icons.svg (mobile/scripts/iconos-web.mjs)
 mobile/src/recursos/
+
+# Respaldos de MongoDB (deploy/respaldar.sh)
+deploy/respaldos/
+*.archive.gz

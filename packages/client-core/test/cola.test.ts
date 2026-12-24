@@ -1,7 +1,7 @@
 /* ION-05: reglas de la cola sin red. La prueba contra la API real está en backend/test/fase-7-cola.test.mjs. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crearCola, almacenColaEnMemoria } from '../src/cola.ts';
+import { crearCola, almacenColaEnMemoria, ColaLlena } from '../src/cola.ts';
 
 type Pedir = (ruta: string, init?: RequestInit) => Promise<unknown>;
 function preparar(pedir: Pedir) {
@@ -94,4 +94,25 @@ test('agregar mientras sincroniza no pierde el registro nuevo', async () => {
   await enCurso;
   const restantes = await cola.listar();
   assert.deepEqual(restantes.map(x => x.ruta), ['/b']);
+});
+
+test('con la cola llena no se aceptan más registros y no se pierde ninguno de los guardados', async () => {
+  let n = 0;
+  const cola = crearCola({ almacen: almacenColaEnMemoria(), cliente: { pedir: (async () => ({})) as never },
+    nuevoId: () => `registro-de-prueba-${++n}`, maximo: 3 });
+  for (let i = 0; i < 3; i++) await cola.agregar('/a', { i });
+  await assert.rejects(cola.agregar('/a', { i: 3 }), (e: unknown) => e instanceof ColaLlena && e.maximo === 3);
+  assert.deepEqual((await cola.listar()).map(x => (x.cuerpo as { i: number }).i), [0, 1, 2]);
+  // Al enviar se libera espacio y vuelve a aceptar.
+  await cola.sincronizar();
+  await cola.agregar('/a', { i: 4 });
+  assert.equal((await cola.listar()).length, 1);
+});
+
+test('por omisión el tope es 500 registros', async () => {
+  let n = 0;
+  const cola = crearCola({ almacen: almacenColaEnMemoria(), cliente: { pedir: (async () => ({})) as never },
+    nuevoId: () => `registro-de-prueba-${++n}` });
+  for (let i = 0; i < 500; i++) await cola.agregar('/a', {});
+  await assert.rejects(cola.agregar('/a', {}), ColaLlena);
 });

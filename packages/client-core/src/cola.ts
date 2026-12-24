@@ -40,6 +40,19 @@ export interface OpcionesCola {
   /** Usuario de la sesión actual (null si aún no se sabe). */
   autor?: () => string | null;
   ahora?: () => Date;
+  /** Registros que caben sin enviar (500 por omisión): la cola vive en el almacenamiento del teléfono. */
+  maximo?: number;
+}
+
+/** La cola está llena: hay que enviar (o descartar los rechazados) antes de registrar más.
+    Nunca se borra un registro para hacer sitio. */
+export class ColaLlena extends Error {
+  readonly maximo: number;
+  constructor(maximo: number) {
+    super(`Hay ${maximo} registros sin enviar en este teléfono. Conéctese para enviarlos antes de registrar más.`);
+    this.name = 'ColaLlena';
+    this.maximo = maximo;
+  }
 }
 
 // Códigos con los que vale la pena esperar y reintentar: el registro no tiene la culpa.
@@ -53,7 +66,7 @@ const mensajeDe = (error: unknown): string => {
   return typeof texto === 'string' ? texto : 'Rechazado por el servidor';
 };
 
-export function crearCola({ almacen, cliente, nuevoId, autor = () => null, ahora = () => new Date() }: OpcionesCola) {
+export function crearCola({ almacen, cliente, nuevoId, autor = () => null, ahora = () => new Date(), maximo = 500 }: OpcionesCola) {
   let enCurso: Promise<Resumen> | null = null;
   // Las escrituras al almacén van en fila: agregar durante una sincronización no pisa la lista.
   let escrituras: Promise<unknown> = Promise.resolve();
@@ -72,7 +85,10 @@ export function crearCola({ almacen, cliente, nuevoId, autor = () => null, ahora
     const pendiente: Pendiente = {
       id: nuevoId(), ruta, cuerpo, creado: ahora().toISOString(), intentos: 0, estado: 'pendiente', ...(quien ? { autor: quien } : {})
     };
-    await modificar(lista => [...lista, pendiente]);
+    await modificar(lista => {
+      if (lista.length >= maximo) throw new ColaLlena(maximo);
+      return [...lista, pendiente];
+    });
     return pendiente;
   }
 

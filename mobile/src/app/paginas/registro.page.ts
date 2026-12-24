@@ -3,6 +3,7 @@ import { FormsModule, type NgForm } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { IonContent, IonHeader, IonToolbar } from '@ionic/angular';
 import type { AguaEntrada, MuestreoEntrada } from '@camaronera/contratos';
+import { ColaLlena } from '@camaronera/client-core';
 import { API, cola, enviarPendientes, piscinasGuardadas } from '../plataforma';
 import { avisar } from '../ui/avisos.component';
 import { BarraComponent } from '../ui/barra.component';
@@ -137,6 +138,10 @@ export class RegistroPage {
       if (!quedo) avisar('Registro enviado.', 'success');
       else if (quedo.estado === 'rechazado') avisar(`El servidor no lo aceptó: ${quedo.error}. Revíselo en Pendientes.`, 'error', 6000);
       else avisar('Guardado en el teléfono. Se enviará cuando vuelva la señal.', 'warning');
+    } catch (error) {
+      // Cola llena: los datos siguen en el formulario para no perderlos.
+      if (!(error instanceof ColaLlena)) throw error;
+      this.error.set(error.message);
     } finally {
       this.guardando.set(false);
     }

@@ -3,7 +3,6 @@ const express = require('express');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const mongoose = require('mongoose');
-const multer = require('multer');
 
 const { env, isDev } = require('./config/env');
 const { connectDB } = require('./config/db');
@@ -97,9 +96,6 @@ app.get('/health/ready', async (req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  if (err instanceof multer.MulterError) {
-    return res.status(413).json({ error: 'Archivo excede límites' });
-  }
   if (err?.status) {
     return res.status(err.status).json({ error: err.message });
   }

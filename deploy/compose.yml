@@ -22,9 +22,16 @@ x-entorno-api: &entorno-api
   TRUST_PROXY_HOPS: "1"
   LIMITES_COMPARTIDOS: "si"
 
+# Registros de Docker con tope: sin esto crecen hasta llenar el disco del servidor.
+x-registros: &registros
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
 services:
   certs:
     image: alpine:3.21
+    <<: *registros
     command: ["sh", "/preparar.sh"]
     volumes:
       - certs:/certs
@@ -32,8 +39,13 @@ services:
 
   mongo:
     image: mongo:8.0
+    <<: *registros
+    # La caché de WiredTiger va acotada al límite del contenedor: por omisión toma la mitad de la RAM
+    # del servidor, no la del contenedor, y Docker lo mataría por memoria.
+    mem_limit: ${MEMORIA_MONGO:-1g}
     command: [
       "mongod", "--replSet", "rs0", "--bind_ip_all", "--auth", "--keyFile", "/certs/keyfile",
+      "--wiredTigerCacheSizeGB", "${CACHE_MONGO_GB:-0.25}",
       "--tlsMode", "requireTLS", "--tlsCertificateKeyFile", "/certs/mongo.pem",
       "--tlsCAFile", "/certs/ca.pem", "--tlsAllowConnectionsWithoutCertificates"
     ]
@@ -54,6 +66,7 @@ services:
   # excepción de localhost la primera vez.
   mongo-init:
     image: mongo:8.0
+    <<: *registros
     network_mode: service:mongo
     depends_on:
       mongo: { condition: service_healthy }
@@ -70,6 +83,7 @@ services:
   # Tareas con la cuenta de migración: docker compose run --rm migrar [comando]
   migrar:
     image: camaronera-api:${VERSION:?Defina VERSION}
+    <<: *registros
     profiles: ["tareas"]
     depends_on:
       mongo-init: { condition: service_completed_successfully }
@@ -84,6 +98,8 @@ services:
 
   api:
     image: camaronera-api:${VERSION:?Defina VERSION}
+    <<: *registros
+    mem_limit: ${MEMORIA_API:-512m}
     build:
       context: ..
       dockerfile: backend/Dockerfile
@@ -91,6 +107,8 @@ services:
       mongo-init: { condition: service_completed_successfully }
     environment:
       <<: *entorno-api
+      # El montón de Node por debajo del límite del contenedor: así Node libera memoria antes de que Docker lo mate.
+      NODE_OPTIONS: --max-old-space-size=${MONTON_API_MB:-384}
       MONGO_URI: mongodb://camaronera_api:${MONGO_APP_PASSWORD}@mongo:27017/by_fekas_corp_db?replicaSet=rs0&authSource=admin&tls=true
     volumes:
       - certs:/certs:ro
@@ -101,6 +119,8 @@ services:
 
   web:
     image: camaronera-web:${VERSION:?Defina VERSION}
+    <<: *registros
+    mem_limit: ${MEMORIA_WEB:-256m}
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
@@ -114,6 +134,12 @@ services:
       - "${PUERTO_HTTP:-80}:80"
     volumes:
       - datos-caddy:/data
+    # Puerto interno de Caddy (no publicado): si deja de responder, Docker lo reinicia.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/salud"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
 volumes:

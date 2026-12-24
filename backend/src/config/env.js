@@ -35,8 +35,9 @@ const envSchema = z.object({
   // Peticiones por minuto desde una misma IP. Una oficina tras un NAT comparte este cupo.
   LIMITE_IP_POR_MINUTO: z.coerce.number().int().min(10).max(100000).default(600),
   PRIVATE_UPLOAD_DIR: z.string().min(2).default('../uploads'),
-  BOOTSTRAP_EMAIL: z.string().email().optional(),
-  BOOTSTRAP_PASSWORD: z.string().min(14).optional(),
+  // deploy/.env.example las deja vacías y Compose las pasa como "": vacío equivale a no definida.
+  BOOTSTRAP_EMAIL: z.preprocess(v => v === '' ? undefined : v, z.string().email().optional()),
+  BOOTSTRAP_PASSWORD: z.preprocess(v => v === '' ? undefined : v, z.string().min(14).optional()),
   // ION-02: orígenes de la app nativa (Capacitor), separados por comas. Sin cookies: usan el token en el cuerpo.
   ORIGENES_NATIVOS: z.string().optional(),
   // ION-04: dominios con los que la app nativa resuelve Turnstile (server.hostname de Capacitor).

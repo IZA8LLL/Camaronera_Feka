@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, computed, signal } from '@angular/core';
 import { IonContent, IonHeader, IonToolbar } from '@ionic/angular';
 import type { Pendiente, Resumen } from '@camaronera/client-core';
 import { cliente, cola, enviarPendientes } from '../plataforma';
@@ -24,6 +24,9 @@ import { fecha } from '../ui/fecha';
             @if (enviando()) { <span class="spinner" style="width: 18px; height: 18px"></span> Enviando… } @else { Enviar ahora }
           </button>
         </div>
+        @if (antiguos()) {
+          <p class="aviso-sin-red" role="status">{{ antiguos() }} registro(s) llevan más de 7 días sin enviarse. Conéctese a una red para enviarlos.</p>
+        }
         @if (resumen(); as r) {
           <p class="data-status" style="margin-top: 0" role="status">{{ r.enviados }} enviados · {{ r.rechazados }} rechazados ·
             {{ r.pendientes }} en espera @if (r.detenida) { (sin conexión o sesión vencida) }</p>
@@ -62,6 +65,10 @@ export class PendientesPage {
   readonly resumen = signal<Resumen | null>(null);
   readonly enviando = signal(false);
   readonly fecha = fecha;
+  readonly antiguos = computed(() => {
+    const limite = Date.now() - 7 * 24 * 3600 * 1000;
+    return this.lista().filter(x => x.estado === 'pendiente' && Date.parse(x.creado) < limite).length;
+  });
   readonly usuario = () => cliente.usuario()?.id ?? null;
 
   async ionViewWillEnter() { this.lista.set(await cola.listar()); }
